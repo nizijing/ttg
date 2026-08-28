@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% block title %}{{ character.name }} - 培养 - 全自动回合制对战{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'characters:character_list' %}">我的角色</a></li>
+    <li class="breadcrumb-item active">{{ character.name }}</li>
+  </ol>
+</nav>
+
+<div class="row g-3">
+  <!-- 属性与培养 -->
+  <div class="col-lg-5">
+    <div class="card shadow-sm h-100">
+      <div class="card-body">
+        <h4 class="card-title">
+          {{ character.name }}
+          <span class="badge bg-secondary">{{ character.school.name }}</span>
+          <span class="badge bg-light text-dark">{{ character.school.get_character_type_display }}</span>
+        </h4>
+        {% if locked %}
+        <div class="alert alert-warning small py-2 mb-2">该角色所在队伍已报名赛事，赛事结束前属性与策略已锁定，不可修改。</div>
+        {% endif %}
+
+        <!-- 整体属性卡片：展示分配属性点后的数值 -->
+        <div class="attr-overview mb-3">
+          <h6 class="text-muted small mb-2">整体属性（分配属性点后）</h6>
+          <div class="row g-2">
+            <div class="col-6 col-md-4">
+              <div class="attr-item">❤️ 血量<b>{{ attrs.hp }}</b></div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="attr-item">⚔️ 物攻<b>{{ attrs.phys_atk }}</b></div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="attr-item">🔥 法攻<b>{{ attrs.mag_atk }}</b></div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="attr-item">🛡 物防<b>{{ attrs.phys_def }}</b></div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="attr-item">✨ 法防<b>{{ attrs.mag_def }}</b></div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="attr-item">💚 治疗<b>{{ attrs.heal }}</b></div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="attr-item">💨 速度<b>{{ attrs.speed }}</b></div>
+            </div>
+          </div>
+          <div class="small text-muted mt-2">
+            属性点：体 {{ character.ti }} · 魔 {{ character.mo }} · 力 {{ character.li }} · 耐 {{ character.nai }} · 敏 {{ character.minjie }}
+            <span class="text-secondary">（剩余 {{ character.remaining_points }} 点）</span>
+          </div>
+        </div>
+
+        <hr>
+        <h6>属性点培养（剩余 {{ character.remaining_points }} 点）</h6>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="allocate">
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label small mb-0">体</label>
+              <input type="number" name="ti" class="form-control" min="0" max="{{ total_points }}" value="{{ character.ti }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-0">魔</label>
+              <input type="number" name="mo" class="form-control" min="0" max="{{ total_points }}" value="{{ character.mo }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-0">力</label>
+              <input type="number" name="li" class="form-control" min="0" max="{{ total_points }}" value="{{ character.li }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-0">耐</label>
+              <input type="number" name="nai" class="form-control" min="0" max="{{ total_points }}" value="{{ character.nai }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-0">敏</label>
+              <input type="number" name="minjie" class="form-control" min="0" max="{{ total_points }}" value="{{ character.minjie }}">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary mt-3">保存属性分配</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 行动策略 -->
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h5 class="card-title">行动策略（{{ strategy_count }}/5）</h5>
+
+        {% if strategy_data %}
+        <table class="table table-sm align-middle">
+          <thead><tr><th>优先级</th><th>作用对象</th><th>目标选择</th><th>技能</th><th>条件</th><th></th></tr></thead>
+          <tbody>
+            {% for s, cond_labels, cond_keys in strategy_data %}
+            <tr>
+              <td>{{ s.priority }}</td>
+              <td>{{ s.get_target_scope_display }}</td>
+              <td>{{ s.get_target_picker_display }}</td>
+              <td>{{ s.skill.name }}</td>
+              <td class="small">
+                {% if cond_labels %}
+                  {% for label in cond_labels %}
+                    <span class="badge bg-info text-dark">{{ label }}</span>
+                  {% endfor %}
+                {% else %}
+                  <span class="text-muted">无条件</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                {% if editing_id != s.pk %}
+                <a href="?editing={{ s.pk }}#strategy_{{ s.pk }}" class="btn btn-outline-primary btn-sm">修改</a>
+                {% endif %}
+                <form method="post" class="d-inline" onsubmit="return confirm('确认删除该策略？')">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete_strategy">
+                  <input type="hidden" name="strategy_id" value="{{ s.pk }}">
+                  <button type="submit" class="btn btn-outline-danger btn-sm">删除</button>
+                </form>
+              </td>
+            </tr>
+            {% if editing_id == s.pk %}
+            <tr id="strategy_{{ s.pk }}">
+              <td colspan="6" class="bg-light">
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="edit_strategy">
+                  <input type="hidden" name="strategy_id" value="{{ s.pk }}">
+                  <div class="row g-2">
+                    <div class="col-6 col-md-3">
+                      <label class="form-label small mb-0">优先级（1-10）</label>
+                      <input type="number" name="priority" class="form-control" min="1" max="10" value="{{ s.priority }}" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                      <label class="form-label small mb-0">作用对象</label>
+                      <select name="target_scope" class="form-select" required>
+                        <option value="enemy" {% if s.target_scope == 'enemy' %}selected{% endif %}>敌方</option>
+                        <option value="ally" {% if s.target_scope == 'ally' %}selected{% endif %}>我方</option>
+                        <option value="self" {% if s.target_scope == 'self' %}selected{% endif %}>自己</option>
+                      </select>
+                    </div>
+                    <div class="col-12 col-md-6">
+                      <label class="form-label small mb-0">技能</label>
+                      <select name="skill" class="form-select" required>
+                        {% for sk in skills %}
+                        <option value="{{ sk.pk }}" {% if sk.pk == s.skill_id %}selected{% endif %}>{{ sk.name }}（{{ sk.get_effect_type_display }}）</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    <div class="col-12">
+                      <label class="form-label small mb-0">目标选择</label>
+                      <select name="target_picker" class="form-select" required>
+                        {% for value, label in picker_choices %}
+                        <option value="{{ value }}" {% if value == s.target_picker %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                  </div>
+                  <div class="mt-2">
+                    <label class="form-label small mb-1">条件（可多选，全部满足才执行；不选表示无条件）</label>
+                    <div class="d-flex flex-wrap gap-2">
+                      {% for key, label in condition_choices %}
+                      <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" name="conditions" value="{{ key }}"
+                               id="edit_cond_{{ s.pk }}_{{ key }}" {% if key in cond_keys %}checked{% endif %}>
+                        <label class="form-check-label small" for="edit_cond_{{ s.pk }}_{{ key }}">{{ label }}</label>
+                      </div>
+                      {% endfor %}
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm mt-2">保存修改</button>
+                  <a href="{% url 'characters:character_detail' character.pk %}" class="btn btn-outline-secondary btn-sm mt-2">取消</a>
+                </form>
+              </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="alert alert-warning py-2">尚未配置行动策略，赛前检查会要求每名角色至少 1 条策略。</div>
+        {% endif %}
+
+        {% if strategy_count < 5 %}
+        <hr>
+        <h6>添加策略</h6>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add_strategy">
+          <div class="row g-2">
+            <div class="col-6 col-md-3">
+              <label class="form-label small mb-0">优先级（1-10）</label>
+              <input type="number" name="priority" class="form-control" min="1" max="10" value="{{ strategy_count|add:1 }}" required>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small mb-0">作用对象</label>
+              <select name="target_scope" class="form-select" required>
+                <option value="enemy">敌方</option>
+                <option value="ally">我方</option>
+                <option value="self">自己</option>
+              </select>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label small mb-0">技能</label>
+              <select name="skill" class="form-select" required>
+                {% for sk in skills %}
+                <option value="{{ sk.pk }}">{{ sk.name }}（{{ sk.get_effect_type_display }}）</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small mb-0">目标选择</label>
+              <select name="target_picker" class="form-select" required>
+                {% for value, label in picker_choices %}
+                <option value="{{ value }}" {% if forloop.counter == 12 %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              <div class="form-text">cur_* 与"当前血量"仅从存活单位中选取；其余包含倒地单位中的属性极值。复活技能固定从倒地单位中选取。</div>
+            </div>
+          </div>
+          <div class="mt-2">
+            <label class="form-label small mb-1">条件（可多选，全部满足才执行；条件在每回合开始前判定一次；不选表示无条件）</label>
+            <div class="d-flex flex-wrap gap-2">
+              {% for key, label in condition_choices %}
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" name="conditions" value="{{ key }}" id="cond_{{ key }}">
+                <label class="form-check-label small" for="cond_{{ key }}">{{ label }}</label>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success mt-3">添加策略</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

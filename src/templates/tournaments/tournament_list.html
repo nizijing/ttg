@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}赛事 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">赛事</h3>
+  <a href="{% url 'tournaments:tournament_create' %}" class="btn btn-primary">创建比赛</a>
+</div>
+
+{% if tournaments %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle bg-white rounded">
+    <thead>
+      <tr><th>#</th><th>比赛名称</th><th>举办方</th><th>队伍数</th><th>状态</th><th>创建时间</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for t in tournaments %}
+      <tr>
+        <td>{{ t.pk }}</td>
+        <td>{{ t.name }}</td>
+        <td>{{ t.host.username }}</td>
+        <td>{{ t.total_teams }}</td>
+        <td>
+          {% if t.status == 'open' %}
+            <span class="badge bg-primary">报名中</span>
+          {% else %}
+            <span class="badge bg-secondary">已结束</span>
+          {% endif %}
+        </td>
+        <td>{{ t.created_at|date:"Y-m-d H:i" }}</td>
+        <td><a href="{% url 'tournaments:tournament_detail' t.pk %}" class="btn btn-outline-primary btn-sm">
+          {% if t.status == 'finished' %}回顾{% else %}详情{% endif %}
+        </a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="alert alert-info">还没有比赛。<a href="{% url 'tournaments:tournament_create' %}">创建一场比赛</a>吧！</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,163 @@
+/* ttg 自定义样式 */
+
+/* 角色属性展示 */
+.attr-badge {
+  display: inline-block;
+  padding: 0.25rem 0.6rem;
+  margin: 0.15rem;
+  border-radius: 0.5rem;
+  background: #f1f3f5;
+  font-size: 0.85rem;
+}
+
+/* 整体属性卡片（角色详情） */
+.attr-overview {
+  background: #f8f9fa;
+  border: 1px solid #e9ecef;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+}
+.attr-item {
+  background: #fff;
+  border: 1px solid #e9ecef;
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+  color: #495057;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 100%;
+}
+.attr-item b {
+  font-size: 0.95rem;
+  color: #212529;
+}
+
+/* 门派标识色 */
+.school-warrior { color: #c0392b; }
+.school-mage { color: #2471a3; }
+.school-support { color: #1e8449; }
+
+/* 战斗播放 */
+.battle-stage {
+  min-height: 260px;
+}
+.team-col {
+  border: 1px solid #dee2e6;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  background: #fff;
+}
+.combatant {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.5rem;
+  transition: transform 0.3s, box-shadow 0.3s, opacity 0.3s;
+  position: relative;
+}
+.combatant .avatar {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+  color: #fff;
+}
+.combatant .combatant-info {
+  flex: 1;
+  min-width: 0;
+}
+.combatant .speed-tag {
+  font-size: 0.7rem;
+  color: #6c757d;
+  white-space: nowrap;
+}
+.combatant .attr-mini {
+  font-size: 0.68rem;
+  color: #868e96;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.combatant .hp-bar {
+  height: 0.45rem;
+  background: #e9ecef;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  margin: 0.15rem 0;
+}
+.combatant .hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e74c3c, #27ae60);
+  width: 100%;
+  border-radius: 0.25rem;
+  transition: width 0.6s ease;
+}
+.combatant .hp-text {
+  font-size: 0.7rem;
+  color: #6c757d;
+  min-width: 3.2rem;
+  text-align: right;
+  flex-shrink: 0;
+}
+.combatant.downed {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.combatant.acting {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 0.2rem rgba(255, 193, 7, 0.55);
+  z-index: 2;
+}
+.combatant.hit {
+  animation: hit-shake 0.4s;
+}
+.combatant.healed {
+  animation: heal-pulse 0.6s;
+}
+@keyframes hit-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+@keyframes heal-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.7); }
+  70% { box-shadow: 0 0 0 0.6rem rgba(46, 204, 113, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0); }
+}
+
+/* 战斗日志播放区 */
+.play-area {
+  min-height: 6rem;
+  background: #f8f9fa;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+}
+.play-line {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.3s, transform 0.3s;
+}
+.play-line.show { opacity: 1; transform: none; }
+
+.round-badge {
+  background: #343a40;
+  color: #fff;
+  border-radius: 0.5rem;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* 结果横幅 */
+.result-banner { font-size: 1.25rem; font-weight: 600; }
+
+@media (max-width: 768px) {
+  .combatant .hp-text { min-width: 2.4rem; }
+  .attr-badge { font-size: 0.75rem; }
+}

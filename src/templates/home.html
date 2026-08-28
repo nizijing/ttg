@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}首页 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8 text-center">
+    <h1 class="display-5 mt-4 mb-3">⚔ 全自动回合制对战</h1>
+    <p class="lead text-muted">创建角色、培养属性、配置行动策略、编排队伍，然后观战全自动战斗。</p>
+
+    <div class="row mt-4 g-3">
+      <div class="col-md-4">
+        <div class="card h-100">
+          <div class="card-body">
+            <h5 class="card-title">🏯 三大门派</h5>
+            <p class="card-text text-start">
+              战士（花果）、法师（须弥海）、辅助（化生）。每名角色 40 点属性点自由分配（体魔力耐敏）。
+            </p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card h-100">
+          <div class="card-body">
+            <h5 class="card-title">📜 行动策略</h5>
+            <p class="card-text text-start">
+              每名角色最多 5 条策略，按优先级与条件自动执行技能，全自动观战无需操作。
+            </p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card h-100">
+          <div class="card-body">
+            <h5 class="card-title">⚔ 队伍对战</h5>
+            <p class="card-text text-start">
+              5 人队伍（允许重复角色），挑战系统 AI 或其他玩家队伍，50 回合未分胜负按存活数裁决。
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-4">
+      {% if user.is_authenticated %}
+        <a href="{% url 'characters:character_list' %}" class="btn btn-primary btn-lg me-2">进入游戏</a>
+        <a href="{% url 'battle:battle_create' %}" class="btn btn-outline-primary btn-lg">发起战斗</a>
+      {% else %}
+        <a href="{% url 'accounts:register' %}" class="btn btn-primary btn-lg me-2">注册开始游戏</a>
+        <a href="{% url 'accounts:login' %}" class="btn btn-outline-primary btn-lg">登录</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

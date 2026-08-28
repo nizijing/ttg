@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}海选 #{{ search.pk }} - 最强队伍{% endblock %}
+{% block extra_head %}
+{% if search.status == 'running' %}
+<meta http-equiv="refresh" content="8">
+{% endif %}
+{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'tournaments:strongest_list' %}">最强队伍海选</a></li>
+    <li class="breadcrumb-item active">海选 #{{ search.pk }}</li>
+  </ol>
+</nav>
+
+<div class="card shadow-sm mb-3">
+  <div class="card-body d-flex justify-content-between align-items-center">
+    <div>
+      <h4 class="mb-1">海选 #{{ search.pk }}</h4>
+      <div class="text-muted small">发起：{{ search.host.username }} · 迭代 {{ search.iterations }} 次 ·
+        晋级条件：{{ search.advance_display }} ·
+        {% if search.status == 'finished' %}已结束{% else %}进行中（后台异步执行，页面自动刷新）{% endif %}</div>
+    </div>
+  </div>
+</div>
+
+{% if search.status == 'running' %}
+<div class="alert alert-primary py-2">海选正在后台运行，页面每 8 秒自动刷新。</div>
+{% endif %}
+
+<div class="card shadow-sm mb-3">
+  <div class="card-body">
+    <h6 class="card-title">🏆 最强 10 队</h6>
+    {% if top10 %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>排名</th><th>队伍</th><th>组合</th><th>标签</th><th>胜率</th><th>胜/场</th></tr></thead>
+        <tbody>
+          {% for q in top10 %}
+          <tr>
+            <td>{{ forloop.counter }}</td>
+            <td>{{ q.team.name }}</td>
+            <td>{{ q.combo }}</td>
+            <td>{% for label in q.team.labels %}<span class="badge bg-info text-dark">{{ label }}</span> {% endfor %}</td>
+            <td>{{ q.win_rate|floatformat:1 }}%</td>
+            <td>{{ q.wins }} / {{ q.battles }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="alert alert-info py-2 mb-0">暂无入池队伍。</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body">
+    <h6 class="card-title">海选池（全部入池队伍）</h6>
+    {% if all_teams %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>队伍</th><th>组合</th><th>标签</th><th>胜率</th><th>胜/负/场</th></tr></thead>
+        <tbody>
+          {% for q in all_teams %}
+          <tr>
+            <td>{{ q.team.name }}</td>
+            <td>{{ q.combo }}</td>
+            <td>{% for label in q.team.labels %}<span class="badge bg-info text-dark">{{ label }}</span> {% endfor %}</td>
+            <td>{{ q.win_rate|floatformat:1 }}%</td>
+            <td>{{ q.wins }} / {{ q.losses }} / {{ q.battles }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="alert alert-info py-2 mb-0">海选池为空。</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}最强队伍海选 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">最强队伍海选 <span class="badge bg-warning text-dark fs-6">管理员</span></h3>
+</div>
+
+<div class="card shadow-sm mb-3">
+  <div class="card-body">
+    <h6 class="card-title">发起海选</h6>
+    <p class="text-muted small mb-2">遍历生成队伍并比赛，按组合维护海选池（每组合最多 5 队），结束后进行决赛并选出最强 10 队。队伍不能是 5 辅助，属性点步长 5。海选在后台异步执行。</p>
+    <form method="post" action="{% url 'tournaments:strongest_start' %}" class="row g-2 align-items-end">
+      {% csrf_token %}
+      <div class="col-auto">
+        <label class="form-label small mb-0">迭代次数</label>
+        <input type="number" name="iterations" class="form-control form-control-sm" value="30" min="1" max="200">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">晋级方式</label>
+        <select name="advance_mode" class="form-select form-select-sm">
+          <option value="rate" selected>按百分比</option>
+          <option value="count">按队伍数</option>
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">晋级阈值（% 或 队数）</label>
+        <input type="number" name="advance_value" class="form-control form-control-sm" value="20" min="1" max="100">
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-primary btn-sm">开始海选</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle bg-white rounded">
+    <thead><tr><th>#</th><th>发起管理员</th><th>迭代</th><th>晋级条件</th><th>状态</th><th>创建时间</th><th></th></tr></thead>
+    <tbody>
+      {% for s in searches %}
+      <tr>
+        <td>{{ s.pk }}</td>
+        <td>{{ s.host.username }}</td>
+        <td>{{ s.iterations }}</td>
+        <td>{{ s.advance_display }}</td>
+        <td>{% if s.status == 'running' %}<span class="badge bg-primary">进行中</span>
+            {% else %}<span class="badge bg-secondary">已结束</span>{% endif %}</td>
+        <td>{{ s.created_at|date:"Y-m-d H:i" }}</td>
+        <td><a href="{% url 'tournaments:strongest_detail' s.pk %}" class="btn btn-outline-primary btn-sm">查看最强队伍</a></td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="7" class="text-center text-muted py-4">还没有海选记录</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

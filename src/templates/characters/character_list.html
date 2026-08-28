@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}我的角色 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">我的角色</h3>
+  <a href="{% url 'characters:character_create' %}" class="btn btn-primary">创建角色</a>
+</div>
+
+{% if characters %}
+<div class="row g-3">
+  {% for c in characters %}
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h5 class="card-title">
+          {{ c.name }}
+          <span class="badge bg-secondary school-{{ c.school.character_type }}">{{ c.school.name }}</span>
+        </h5>
+        <p class="text-muted small mb-2">{{ c.school.get_character_type_display }}</p>
+        {% with a=c.attributes_dict %}
+        <div>
+          <span class="attr-badge">❤️ 血量 {{ a.hp }}</span>
+          <span class="attr-badge">⚔️ 物攻 {{ a.phys_atk }}</span>
+          <span class="attr-badge">🔥 法攻 {{ a.mag_atk }}</span>
+          <span class="attr-badge">🛡 物防 {{ a.phys_def }}</span>
+          <span class="attr-badge">✨ 法防 {{ a.mag_def }}</span>
+          <span class="attr-badge">💚 治疗 {{ a.heal }}</span>
+          <span class="attr-badge">💨 速度 {{ a.speed }}</span>
+        </div>
+        {% endwith %}
+        <p class="mt-2 mb-2 small">
+          已分配属性点 {{ c.allocated_points }}/{{ total_points }} ·
+          行动策略 {{ c.strategies.count }}/5
+        </p>
+        <a href="{% url 'characters:character_detail' c.pk %}" class="btn btn-outline-primary btn-sm">培养 / 配置策略</a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="alert alert-info">
+  还没有角色。点击「创建角色」选择门派并分配属性点，开始你的第一场战斗吧！
+</div>
+{% endif %}
+{% endblock %}

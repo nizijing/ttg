@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}战斗回放 - 全自动回合制对战{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'battle:battle_list' %}">战斗记录</a></li>
+    <li class="breadcrumb-item active">战斗 #{{ battle.pk }}</li>
+  </ol>
+</nav>
+
+<div class="card shadow-sm mb-3">
+  <div class="card-body text-center">
+    <div class="result-banner">
+      {% if battle.result == 'a' %}
+        <span class="text-success">🏆 {{ battle.team_a.name }} 胜利！</span>
+      {% elif battle.result == 'b' %}
+        <span class="text-danger">{{ battle.team_b.name }} 胜利！</span>
+      {% else %}
+        <span class="text-secondary">🤝 平局</span>
+      {% endif %}
+    </div>
+    <div class="text-muted">
+      {{ battle.team_a.name }}（{{ battle.owner.username }}） VS {{ battle.team_b.name }}（{{ battle.team_b.user.username }}） · 共 {{ battle.rounds }} 回合
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <!-- 甲方 -->
+  <div class="col-md-6">
+    <div class="team-col">
+      <h6 class="text-center mb-2">{{ battle.team_a.name }}</h6>
+      <div id="team-a" class="d-flex flex-column gap-2">
+        {% for m in team_a_data %}
+        <div class="combatant" data-side="a" data-id="{{ m.character_id }}-{{ forloop.counter0 }}" data-max="{{ m.hp }}">
+          <span class="avatar {% if m.character_type == 'warrior' %}bg-danger{% elif m.character_type == 'mage' %}bg-primary{% else %}bg-success{% endif %}">
+            {{ m.school_name|first }}
+          </span>
+          <div class="combatant-info">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="small fw-bold">{{ m.name }}</span>
+              <span class="speed-tag">💨 {{ m.speed }}{% if m.speed_adjusted %}*{% endif %}</span>
+            </div>
+            <div class="hp-bar"><div class="hp-fill" style="width:100%"></div></div>
+            <div class="attr-mini">⚔ {{ m.phys_atk }} · 🔥 {{ m.mag_atk }} · 🛡 {{ m.phys_def }} · ✨ {{ m.mag_def }} · 💚 {{ m.heal }}</div>
+          </div>
+          <span class="hp-text">{{ m.hp }}/{{ m.hp }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <!-- 乙方 -->
+  <div class="col-md-6">
+    <div class="team-col">
+      <h6 class="text-center mb-2">{{ battle.team_b.name }}</h6>
+      <div id="team-b" class="d-flex flex-column gap-2">
+        {% for m in team_b_data %}
+        <div class="combatant" data-side="b" data-id="{{ m.character_id }}-{{ forloop.counter0 }}" data-max="{{ m.hp }}">
+          <span class="avatar {% if m.character_type == 'warrior' %}bg-danger{% elif m.character_type == 'mage' %}bg-primary{% else %}bg-success{% endif %}">
+            {{ m.school_name|first }}
+          </span>
+          <div class="combatant-info">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="small fw-bold">{{ m.name }}</span>
+              <span class="speed-tag">💨 {{ m.speed }}{% if m.speed_adjusted %}*{% endif %}</span>
+            </div>
+            <div class="hp-bar"><div class="hp-fill" style="width:100%"></div></div>
+            <div class="attr-mini">⚔ {{ m.phys_atk }} · 🔥 {{ m.mag_atk }} · 🛡 {{ m.phys_def }} · ✨ {{ m.mag_def }} · 💚 {{ m.heal }}</div>
+          </div>
+          <span class="hp-text">{{ m.hp }}/{{ m.hp }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+<p class="text-muted small mb-3">* 速度为赛前波动调整后的数值；各属性值为该场战斗的实际参赛数值。</p>
+
+<div class="card shadow-sm">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <h6 class="mb-0">战斗回放</h6>
+      <div>
+        <span id="round-label" class="round-badge me-2">第 0 / {{ battle.rounds }} 回合</span>
+        <button id="btn-play" class="btn btn-primary btn-sm">▶ 播放</button>
+        <button id="btn-pause" class="btn btn-outline-secondary btn-sm" disabled>⏸ 暂停</button>
+        <button id="btn-restart" class="btn btn-outline-secondary btn-sm">↺ 重播</button>
+      </div>
+    </div>
+    <div id="play-area" class="play-area">
+      <div class="text-muted text-center">点击「播放」开始观战</div>
+    </div>
+  </div>
+</div>
+
+{{ battle.log|json_script:"battle-log" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/battle_play.js' %}"></script>
+{% endblock %}

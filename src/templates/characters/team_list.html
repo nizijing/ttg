@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}我的队伍 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">我的队伍</h3>
+  <a href="{% url 'characters:team_create' %}" class="btn btn-primary">创建队伍</a>
+</div>
+
+{% if teams %}
+<div class="row g-3">
+  {% for t in teams %}
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h5 class="card-title">{{ t.name }}</h5>
+        <div class="mb-2">
+          {% for m in t.members %}
+            <span class="badge bg-light text-dark border me-1">{{ m.name }}（{{ m.school.name }}）</span>
+          {% endfor %}
+        </div>
+        <a href="{% url 'characters:team_detail' t.pk %}" class="btn btn-outline-primary btn-sm">查看队伍</a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="alert alert-info">还没有队伍。创建 5 人队伍后即可发起战斗。</div>
+{% endif %}
+{% endblock %}

@@ -25,3 +25,6 @@ htmlcov/
 dist/
 build/
 *.log
+
+# 本地数据库
+src/db.sqlite3

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}发起战斗 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h4 class="card-title mb-3">发起战斗</h4>
+        {% if errors %}
+          <div class="alert alert-danger">
+            {% for e in errors %}<div>{{ e }}</div>{% endfor %}
+          </div>
+        {% endif %}
+
+        {% if not my_teams %}
+          <div class="alert alert-warning">请先<a href="{% url 'characters:team_create' %}">创建 5 人队伍</a>，再发起战斗。</div>
+        {% else %}
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label">我方队伍</label>
+            <select name="team_a" class="form-select" required>
+              <option value="">选择队伍</option>
+              {% for t in my_teams %}
+              <option value="{{ t.pk }}" {% if team_a_id|stringformat:"s" == t.pk|stringformat:"s" %}selected{% endif %}>
+                {{ t.name }}（{{ t.members|length }}/5 人）
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">对手队伍</label>
+            <select name="team_b" class="form-select" required>
+              <option value="">选择对手</option>
+              {% for t in candidates %}
+              <option value="{{ t.pk }}" {% if team_b_id|stringformat:"s" == t.pk|stringformat:"s" %}selected{% endif %}>
+                {{ t.name }}（{{ t.user.username }}）
+              </option>
+              {% endfor %}
+            </select>
+            <div class="form-text">系统已内置「系统挑战队」AI 队伍可供对战，也可挑战其他玩家队伍。</div>
+          </div>
+          <button type="submit" class="btn btn-primary">开战！</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

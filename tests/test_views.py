@@ -1,0 +1,351 @@
+# -*- coding: utf-8 -*-
+"""端到端集成测试：注册→登录→创建角色→配置策略→编排队伍→发起战斗→回放"""
+
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.urls import reverse
+
+from battle.models import Battle
+from characters.models import Character, School, Team, ActionStrategy
+
+
+class FlowTestCase(TestCase):
+    """完整用户流程（测试库自动执行 0002 数据迁移，内置 AI 队伍）"""
+
+    def setUp(self):
+        # 数据迁移创建的 AI 队伍
+        self.ai_team = Team.objects.get(name='系统挑战队')
+        self.school_huaguo = School.objects.get(name='花果')
+
+    def _register(self, username='alice', password='pass12345'):
+        """注册并自动登录"""
+        return self.client.post(reverse('accounts:register'), {
+            'username': username,
+            'password1': password,
+            'password2': password,
+        })
+
+    def _create_warrior(self, name='小虎', **points):
+        """创建花果（战士）角色"""
+        return self.client.post(reverse('characters:character_create'), {
+            'name': name,
+            'school': self.school_huaguo.pk,
+            'ti': points.get('ti', 10),
+            'mo': points.get('mo', 0),
+            'li': points.get('li', 10),
+            'nai': points.get('nai', 10),
+            'minjie': points.get('minjie', 10),
+        })
+
+    def _add_strategy(self, character, priority=1, target_scope='enemy', skill=None,
+                      conditions=(), target_picker='cur_speed_max', follow=False):
+        return self.client.post(reverse('characters:character_detail', args=[character.pk]), {
+            'action': 'add_strategy',
+            'priority': priority,
+            'target_scope': target_scope,
+            'target_picker': target_picker,
+            'skill': skill.pk if skill else character.school.skills.first().pk,
+            'conditions': conditions,
+        }, follow=follow)
+
+    def _create_full_team(self, name='敢死队'):
+        chars = list(Character.objects.filter(user__username='alice'))
+        return self.client.post(reverse('characters:team_create'), {
+            'name': name,
+            'slot_0': chars[0].pk,
+            'slot_1': chars[0].pk,
+            'slot_2': chars[0].pk,
+            'slot_3': chars[0].pk,
+            'slot_4': chars[0].pk,
+        })
+
+    def test_register_and_home(self):
+        resp = self._register()
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(User.objects.filter(username='alice').exists())
+        # 注册后已登录，首页可访问
+        resp = self.client.get(reverse('home'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '进入游戏')
+
+    def test_home_anonymous(self):
+        resp = self.client.get(reverse('home'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '注册开始游戏')
+
+    def test_character_create_flow(self):
+        self._register()
+        resp = self._create_warrior()
+        # 创建成功后跳转到角色详情
+        self.assertEqual(resp.status_code, 302)
+        char = Character.objects.get(name='小虎')
+        self.assertEqual(char.allocated_points, 40)
+        # 详情页展示整体属性卡片（分配后的数值：体10 → 血 3000+800=3800）
+        resp = self.client.get(reverse('characters:character_detail', args=[char.pk]))
+        self.assertContains(resp, '整体属性')
+        self.assertContains(resp, '3800')
+
+    def test_character_create_over_limit_rejected(self):
+        self._register()
+        resp = self.client.post(reverse('characters:character_create'), {
+            'name': '超点',
+            'school': self.school_huaguo.pk,
+            'ti': 30, 'mo': 30, 'li': 0, 'nai': 0, 'minjie': 0,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '属性点总和不能超过 40')
+        self.assertFalse(Character.objects.filter(name='超点').exists())
+
+    def test_allocate_points_then_strategy(self):
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        # 重新分配属性点（体15 其余0）
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'allocate', 'ti': 15, 'mo': 0, 'li': 0, 'nai': 0, 'minjie': 0,
+        })
+        self.assertEqual(resp.status_code, 302)
+        char.refresh_from_db()
+        self.assertEqual(char.ti, 15)
+        # 添加策略
+        self._add_strategy(char)
+        self.assertEqual(char.strategies.count(), 1)
+        # 重复优先级被拒绝（重定向后显示错误消息）
+        resp = self._add_strategy(char, priority=1, follow=True)
+        self.assertContains(resp, '已存在')
+
+    def test_strategy_edit_flow(self):
+        """003：点进角色详情页可修改行动策略"""
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        self._add_strategy(char, priority=1, target_picker='cur_speed_max',
+                           conditions=('round_1',))
+        strategy = char.strategies.get()
+        skill = char.school.skills.first()
+        # 修改：优先级、目标选择、条件
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'edit_strategy',
+            'strategy_id': strategy.pk,
+            'priority': 5,
+            'target_scope': 'enemy',
+            'target_picker': 'atk_max',
+            'skill': skill.pk,
+            'conditions': ['speed_max_alive', 'fallback'],
+        }, follow=True)
+        self.assertContains(resp, '策略已修改')
+        strategy.refresh_from_db()
+        self.assertEqual(strategy.priority, 5)
+        self.assertEqual(strategy.target_picker, 'atk_max')
+        self.assertEqual(strategy.conditions, [{'type': 'speed_max_alive'},
+                                               {'type': 'fallback'}])
+
+    def test_strategy_edit_priority_conflict_excludes_self(self):
+        """修改策略时：与其他策略优先级冲突被拒绝，改回自己的优先级则通过"""
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        skill = char.school.skills.first()
+        self._add_strategy(char, priority=1)
+        self._add_strategy(char, priority=2)
+        s1, s2 = list(char.strategies.order_by('priority'))
+        skill_pk = skill.pk
+        # 把策略2改成优先级1 → 与策略1冲突
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'edit_strategy',
+            'strategy_id': s2.pk,
+            'priority': 1,
+            'target_scope': 'enemy',
+            'target_picker': 'cur_speed_max',
+            'skill': skill_pk,
+        }, follow=True)
+        self.assertContains(resp, '已存在')
+        # 保持自己的优先级2则通过
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'edit_strategy',
+            'strategy_id': s2.pk,
+            'priority': 2,
+            'target_scope': 'enemy',
+            'target_picker': 'speed_min',
+            'skill': skill_pk,
+        }, follow=True)
+        self.assertContains(resp, '策略已修改')
+        s2.refresh_from_db()
+        self.assertEqual(s2.target_picker, 'speed_min')
+
+    def test_strategy_detail_shows_edit_button(self):
+        """003：角色详情页展示修改按钮；?editing= 参数渲染编辑表单"""
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        self._add_strategy(char, priority=1, conditions=('round_1',))
+        strategy = char.strategies.get()
+        resp = self.client.get(reverse('characters:character_detail', args=[char.pk]))
+        self.assertContains(resp, '修改')
+        resp = self.client.get(reverse('characters:character_detail', args=[char.pk]),
+                               {'editing': strategy.pk})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'edit_strategy')
+        self.assertContains(resp, '保存修改')
+        self.assertContains(resp, '取消')
+
+    def test_strategy_scope_must_match_skill(self):
+        """策略作用对象必须与技能的可指定对象一致（否则会出现治疗敌方等不合理行为）"""
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        skill = char.school.skills.first()  # 泼天乱棍，可指定对象为敌方
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'add_strategy',
+            'priority': 1,
+            'target_scope': 'ally',  # 我方 → 与技能(enemy)不匹配
+            'target_picker': 'cur_speed_max',
+            'skill': skill.pk,
+        }, follow=True)
+        self.assertContains(resp, '作用对象必须与技能的可指定对象一致')
+        self.assertEqual(char.strategies.count(), 0)
+        # 正确的作用对象可以添加成功
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'add_strategy',
+            'priority': 1,
+            'target_scope': 'enemy',
+            'target_picker': 'cur_speed_max',
+            'skill': skill.pk,
+        }, follow=True)
+        self.assertEqual(char.strategies.count(), 1)
+
+    def test_strategy_must_be_own_school_skill(self):
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        mage_skill = char.school.skills.first()  # 战士只有花果技能
+        # 尝试提交一个不属于本门派的技能 id（化生的推气过宫）
+        other_skill = School.objects.get(name='化生').skills.get(name='推气过宫')
+        resp = self.client.post(reverse('characters:character_detail', args=[char.pk]), {
+            'action': 'add_strategy',
+            'priority': 1,
+            'target_scope': 'ally',
+            'skill': other_skill.pk,
+        }, follow=True)
+        self.assertContains(resp, '请选择本门派的技能')
+        self.assertEqual(char.strategies.count(), 0)
+
+    def test_team_create_flow(self):
+        self._register()
+        self._create_warrior()
+        char = Character.objects.get(name='小虎')
+        self._add_strategy(char)
+        resp = self._create_full_team()
+        self.assertEqual(resp.status_code, 302)
+        team = Team.objects.get(name='敢死队')
+        self.assertEqual(team.members.__len__(), 5)
+
+    def test_battle_vs_ai_flow(self):
+        """完整流程：建 5 角色（同角色可重复上场）+ 策略 → 队伍 → 挑战 AI → 回放页"""
+        self._register()
+        # 创建 5 个角色（速度有差异，保证战斗多样化）
+        names = ['小虎', '二虎', '三虎', '四虎', '五虎']
+        for n in names:
+            self._create_warrior(name=n)
+        chars = list(Character.objects.filter(user__username='alice'))
+        for c in chars:
+            self._add_strategy(c)
+        # 组队（5 个不同角色）
+        self.client.post(reverse('characters:team_create'), {
+            'name': '五虎队',
+            'slot_0': chars[0].pk, 'slot_1': chars[1].pk, 'slot_2': chars[2].pk,
+            'slot_3': chars[3].pk, 'slot_4': chars[4].pk,
+        })
+        my_team = Team.objects.get(name='五虎队')
+        # 发起战斗 vs AI
+        resp = self.client.post(reverse('battle:battle_create'), {
+            'team_a': my_team.pk, 'team_b': self.ai_team.pk,
+        })
+        self.assertEqual(resp.status_code, 302)
+        battle = Battle.objects.get(owner__username='alice')
+        self.assertIn(battle.result, ('a', 'b', 'draw'))
+        self.assertGreater(battle.rounds, 0)
+        self.assertTrue(battle.log)
+        # 006：战斗记录保存了速度调整后的参赛角色属性快照
+        self.assertIn('a', battle.fighters)
+        self.assertIn('b', battle.fighters)
+        self.assertEqual(len(battle.fighters['a']), 5)
+        self.assertEqual(len(battle.fighters['b']), 5)
+        # 快照速度应为调整后的值（可能与基础速度不同），且我方全部唯一
+        speeds = [f['speed'] for f in battle.fighters['a']]
+        self.assertEqual(len(speeds), len(set(speeds)))
+        # 回放页可访问并包含日志数据与调整后的速度标记
+        resp = self.client.get(reverse('battle:battle_detail', args=[battle.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'battle-log')
+        self.assertContains(resp, '速度为赛前波动调整后的数值')
+
+    def test_battle_precheck_fails_without_strategy(self):
+        """角色无策略时赛前检查应拦截"""
+        self._register()
+        self._create_warrior()
+        chars = list(Character.objects.filter(user__username='alice'))
+        # 不配策略直接组队
+        self.client.post(reverse('characters:team_create'), {
+            'name': '无策队',
+            'slot_0': chars[0].pk, 'slot_1': chars[0].pk, 'slot_2': chars[0].pk,
+            'slot_3': chars[0].pk, 'slot_4': chars[0].pk,
+        })
+        my_team = Team.objects.get(name='无策队')
+        resp = self.client.post(reverse('battle:battle_create'), {
+            'team_a': my_team.pk, 'team_b': self.ai_team.pk,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '未配置行动策略')
+        self.assertFalse(Battle.objects.filter(owner__username='alice').exists())
+
+
+class PermissionTestCase(TestCase):
+    """权限控制"""
+
+    def setUp(self):
+        self.alice = User.objects.create_user(username='alice', password='pass12345')
+        self.bob = User.objects.create_user(username='bob', password='pass12345')
+        school = School.objects.get(name='花果')
+        self.alice_char = Character.objects.create(user=self.alice, name='爱丽丝的虎', school=school)
+
+    def test_login_required_redirects(self):
+        resp = self.client.get(reverse('characters:character_list'))
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse('accounts:login'), resp.url)
+
+    def test_cannot_view_other_users_character(self):
+        self.client.login(username='bob', password='pass12345')
+        resp = self.client.get(reverse('characters:character_detail', args=[self.alice_char.pk]))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_cannot_edit_other_users_character(self):
+        self.client.login(username='bob', password='pass12345')
+        resp = self.client.post(reverse('characters:character_detail', args=[self.alice_char.pk]),
+                                {'action': 'allocate', 'ti': 10, 'mo': 0, 'li': 0, 'nai': 0, 'minjie': 0})
+        self.assertEqual(resp.status_code, 403)
+        self.alice_char.refresh_from_db()
+        self.assertEqual(self.alice_char.ti, 0)  # 未被修改
+
+    def test_customer_cannot_access_admin(self):
+        """普通客户访问管理员页面被拒绝（重定向到登录）"""
+        self.client.login(username='alice', password='pass12345')
+        resp = self.client.get(reverse('admin:index'))
+        self.assertEqual(resp.status_code, 302)
+
+    def test_staff_can_access_admin(self):
+        self.alice.is_staff = True
+        self.alice.is_superuser = True
+        self.alice.save()
+        self.client.login(username='alice', password='pass12345')
+        resp = self.client.get(reverse('admin:index'))
+        self.assertEqual(resp.status_code, 200)
+
+    def test_cannot_view_other_users_battle(self):
+        self.client.login(username='alice', password='pass12345')
+        battle = Battle.objects.create(owner=self.alice, team_a_id=1, team_b_id=1,
+                                       result='a', rounds=1, log=[])
+        self.client.logout()
+        self.client.login(username='bob', password='pass12345')
+        resp = self.client.get(reverse('battle:battle_detail', args=[battle.pk]))
+        self.assertEqual(resp.status_code, 403)

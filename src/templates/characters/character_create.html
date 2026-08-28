@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}创建角色 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h4 class="card-title mb-3">创建角色</h4>
+        {% if errors %}
+          <div class="alert alert-danger">
+            {% for e in errors %}<div>{{ e }}</div>{% endfor %}
+          </div>
+        {% endif %}
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label">角色名称</label>
+            <input type="text" name="name" class="form-control" value="{{ name|default:'' }}" maxlength="30" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">门派（决定角色类型与技能）</label>
+            <select name="school" class="form-select" required>
+              <option value="">请选择门派</option>
+              {% for s in schools %}
+              <option value="{{ s.pk }}">{{ s.name }}（{{ s.get_character_type_display }}）</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <hr>
+          <h6>属性点分配（共 {{ total_points }} 点）</h6>
+          <div class="row g-2">
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-0">体（血量）</label>
+              <input type="number" name="ti" class="form-control" min="0" max="{{ total_points }}" value="{{ points.ti|default:0 }}">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-0">魔（法攻/法防）</label>
+              <input type="number" name="mo" class="form-control" min="0" max="{{ total_points }}" value="{{ points.mo|default:0 }}">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-0">力（物攻）</label>
+              <input type="number" name="li" class="form-control" min="0" max="{{ total_points }}" value="{{ points.li|default:0 }}">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-0">耐（物防）</label>
+              <input type="number" name="nai" class="form-control" min="0" max="{{ total_points }}" value="{{ points.nai|default:0 }}">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-0">敏（速度）</label>
+              <input type="number" name="minjie" class="form-control" min="0" max="{{ total_points }}" value="{{ points.minjie|default:0 }}">
+            </div>
+          </div>
+          <div class="text-muted small mt-2">提示：创建后仍可在角色详情中重新分配属性点。</div>
+
+          <button type="submit" class="btn btn-primary mt-3">创建角色</button>
+          <a href="{% url 'characters:character_list' %}" class="btn btn-outline-secondary mt-3">返回</a>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

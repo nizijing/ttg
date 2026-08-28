@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}战斗记录 - 全自动回合制对战{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">战斗记录</h3>
+  <a href="{% url 'battle:battle_create' %}" class="btn btn-primary">发起战斗</a>
+</div>
+
+{% if battles %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle bg-white rounded">
+    <thead>
+      <tr><th>#</th><th>我方</th><th>对手</th><th>结果</th><th>回合</th><th>时间</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for b in battles %}
+      <tr>
+        <td>{{ b.pk }}</td>
+        <td>{{ b.team_a.name }}</td>
+        <td>{{ b.team_b.name }}</td>
+        <td>
+          {% if b.result == 'a' %}
+            <span class="badge bg-success">我方胜利</span>
+          {% elif b.result == 'b' %}
+            <span class="badge bg-danger">我方败北</span>
+          {% else %}
+            <span class="badge bg-secondary">平局</span>
+          {% endif %}
+        </td>
+        <td>{{ b.rounds }}</td>
+        <td>{{ b.created_at|date:"Y-m-d H:i" }}</td>
+        <td><a href="{% url 'battle:battle_detail' b.pk %}" class="btn btn-outline-primary btn-sm">回放</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="alert alert-info">还没有战斗记录。<a href="{% url 'battle:battle_create' %}">发起一场战斗</a>吧！</div>
+{% endif %}
+{% endblock %}
