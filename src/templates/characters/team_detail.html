@@ -3,25 +3,34 @@
 {% block content %}
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
+    {% if is_owner %}
     <li class="breadcrumb-item"><a href="{% url 'characters:team_list' %}">我的队伍</a></li>
+    {% else %}
+    <li class="breadcrumb-item"><a href="{% url 'characters:team_browse' %}">队伍管理</a></li>
+    {% endif %}
     <li class="breadcrumb-item active">{{ team.name }}</li>
   </ol>
 </nav>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h3 class="mb-0">{{ team.name }}</h3>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h3 class="mb-0">{{ team.name }}
+    <small class="text-muted fs-6">（拥有者：{{ team.user.username }}）</small>
+    {% if not is_owner %}<span class="badge bg-info text-dark fs-6">仅可查看，不可修改</span>{% endif %}
+  </h3>
   <div>
+    {% if is_owner %}
     <a href="{% url 'battle:battle_create' %}" class="btn btn-primary me-2">用这支队伍战斗</a>
     <form method="post" action="{% url 'characters:team_delete' team.pk %}" class="d-inline" onsubmit="return confirm('确认删除队伍「{{ team.name }}」？')">
       {% csrf_token %}
       <button type="submit" class="btn btn-outline-danger">删除队伍</button>
     </form>
+    {% endif %}
   </div>
 </div>
 
 <div class="row g-3">
   {% for m in members %}
-  <div class="col-md-4">
+  <div class="col-md-6 col-lg-4">
     <div class="card h-100">
       <div class="card-body">
         <h6 class="card-title">
@@ -34,13 +43,35 @@
           <span class="attr-badge">🔥 {{ m.mag_atk }}</span>
           <span class="attr-badge">🛡 {{ m.phys_def }}</span>
           <span class="attr-badge">✨ {{ m.mag_def }}</span>
+          <span class="attr-badge">💚 {{ m.heal }}</span>
           <span class="attr-badge">💨 {{ m.speed }}</span>
         </div>
-        <div class="small text-muted">
-          行动策略 {{ m.strategy_count }}/5
-          {% if m.strategy_count == 0 %}
-            <span class="badge bg-danger">未配置策略，无法参赛</span>
-          {% endif %}
+
+        <div class="small mb-2">
+          <div class="text-muted mb-1">装备</div>
+          {% for e in m.equip_summary %}
+          <div class="text-truncate">
+            <span class="badge bg-light text-dark border">{{ e.slot_name }}</span>
+            {{ e.gems }}{% if e.enhance %} · {{ e.enhance }}{% endif %}
+          </div>
+          {% empty %}
+          <span class="text-muted">无装备</span>
+          {% endfor %}
+        </div>
+
+        <div class="small">
+          <div class="text-muted mb-1">
+            行动策略 {{ m.strategy_count }}/5
+            {% if m.strategy_count == 0 %}
+              <span class="badge bg-danger">未配置策略，无法参赛</span>
+            {% endif %}
+          </div>
+          {% for s in m.strategies %}
+          <div class="text-truncate">
+            <span class="badge bg-light text-dark border">优{{ s.priority }}</span>
+            {{ s.skill.name }} · {{ s.get_target_scope_display }} · {{ s.get_target_picker_display }}
+          </div>
+          {% endfor %}
         </div>
       </div>
     </div>

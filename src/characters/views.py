@@ -8,6 +8,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 
 from .attributes import TOTAL_POINTS
+from .equipment import BASE_GEM_LEVEL, ENHANCED_GEM_LEVEL
 from .models import (ActionStrategy, Character, School, Skill, TargetPicker, Team,
                      TeamMember)
 
@@ -170,7 +171,7 @@ def character_detail(request, pk):
         action = request.POST.get('action')
         locked = _character_locked(character)
         if locked:
-            messages.error(request, '该角色所在队伍已报名赛事，赛事结束前不可调整属性与策略')
+            messages.error(request, '该角色所在队伍已报名赛事，赛事结束前不可调整属性、策略与装备')
             return redirect('characters:character_detail', pk=character.pk)
         if action == 'allocate':
             # 属性点重新分配
@@ -185,6 +186,8 @@ def character_detail(request, pk):
                 character.minjie = points['minjie']
                 character.save()
                 messages.success(request, '属性点分配已保存')
+        elif action == 'save_equipment':
+            _save_equipment(request, character)
         elif action == 'add_strategy':
             _add_strategy(request, character)
         elif action == 'edit_strategy':
@@ -208,6 +211,7 @@ def character_detail(request, pk):
         cond_labels = [condition_label(c) for c in s.conditions]
         cond_keys = [CONDITION_REVERSE_MAP.get(tuple(sorted(c.items())), '') for c in s.conditions]
         strategy_data.append((s, cond_labels, cond_keys))
+    equipment_slots, effect_choices = _equipment_form_data(character)
     return render(request, 'characters/character_detail.html', {
         'character': character,
         'attrs': attrs,
@@ -219,7 +223,60 @@ def character_detail(request, pk):
         'strategy_count': strategies.count(),
         'editing_id': editing_id,
         'locked': _character_locked(character),
+        'equipment_slots': equipment_slots,
+        'effect_choices': effect_choices,
+        'base_gem_level': BASE_GEM_LEVEL,
+        'enhanced_gem_level': ENHANCED_GEM_LEVEL,
     })
+
+
+def _equipment_form_data(character):
+    """装备配置表单数据：各槽位可选宝石（按门派过滤）与可选特效"""
+    from .equipment import (ATTRIBUTE_ONLY_SLOTS, EFFECTS, EQUIPMENT_SLOT_NAMES,
+                            EQUIPMENT_SLOTS, EQUIP_GEMS, GEMS)
+    ctype = character.character_type
+    slots = []
+    for slot in EQUIPMENT_SLOTS:
+        gem_options = [(key, GEMS[key]['name']) for key in EQUIP_GEMS[slot]
+                       if GEMS[key]['class'] is None or GEMS[key]['class'] == ctype]
+        slots.append({
+            'slot': slot,
+            'name': EQUIPMENT_SLOT_NAMES[slot],
+            'gem_options': gem_options,
+            'effect_allowed': slot not in ATTRIBUTE_ONLY_SLOTS,
+            'current': (character.equipment or {}).get(slot, {}),
+        })
+    effects = [(key, f"{info['name']}（每件+{int(info['rate'] * 100)}%）")
+               for key, info in EFFECTS.items() if ctype in info['classes']]
+    return slots, effects
+
+
+def _save_equipment(request, character):
+    """保存装备配置（010）：逐槽位校验宝石/强化/特效后写入 character.equipment"""
+    from .equipment import (ENHANCE_ATTRIBUTE, ENHANCE_EFFECT, EQUIPMENT_SLOTS,
+                            validate_equipment_config)
+    equipment = {}
+    for slot in EQUIPMENT_SLOTS:
+        gems = [g for g in (request.POST.get(f'gem_{slot}_1', ''),
+                            request.POST.get(f'gem_{slot}_2', '')) if g]
+        enhance = request.POST.get(f'enhance_{slot}', '')
+        effect = request.POST.get(f'effect_{slot}', '')
+        if not gems and enhance not in (ENHANCE_ATTRIBUTE, ENHANCE_EFFECT):
+            continue  # 该槽位未配置装备
+        config = {'gems': gems}
+        if enhance == ENHANCE_ATTRIBUTE:
+            config['enhance'] = ENHANCE_ATTRIBUTE
+        elif enhance == ENHANCE_EFFECT:
+            config['enhance'] = ENHANCE_EFFECT
+            config['effect'] = effect
+        error = validate_equipment_config(slot, config, character.character_type)
+        if error:
+            messages.error(request, f'装备配置无效：{error}')
+            return
+        equipment[slot] = config
+    character.equipment = equipment
+    character.save(update_fields=['equipment'])
+    messages.success(request, '装备配置已保存')
 
 
 def _validate_strategy(request, character):
@@ -338,16 +395,43 @@ def team_create(request):
 
 @login_required
 def team_detail(request, pk):
-    """队伍详情：查看成员（含属性快照），可删除"""
-    team = _owned_team(request, pk)
+    """队伍详情（008）：所有玩家可查看任意队伍的完整配置（成员属性/装备/策略），
+    但仅拥有者可删除（不可修改他人队伍）。"""
+    from .equipment import EQUIPMENT_SLOT_NAMES, GEMS
+    team = get_object_or_404(Team, pk=pk)
     members = team.members
     member_data = []
     for c in members:
         data = c.attributes_dict()
         data['character'] = c
-        data['strategy_count'] = c.strategies.count()
+        strategies = c.strategies.select_related('skill').order_by('priority')
+        data['strategies'] = strategies
+        data['strategy_count'] = strategies.count()
+        # 装备摘要：槽位名 + 宝石名 + 强化/特效
+        equip_summary = []
+        for slot, conf in (c.equipment or {}).items():
+            gem_names = '、'.join(GEMS[g]['name'] for g in conf.get('gems', []) if g in GEMS)
+            enhance = conf.get('enhance')
+            if enhance == 'effect':
+                from .equipment import EFFECTS
+                eff_name = EFFECTS.get(conf.get('effect'), {}).get('name', '')
+                enhance_text = f'特效强化（{eff_name}）'
+            elif enhance == 'attribute':
+                enhance_text = '简易'
+            else:
+                enhance_text = ''
+            equip_summary.append({
+                'slot_name': EQUIPMENT_SLOT_NAMES.get(slot, slot),
+                'gems': gem_names,
+                'enhance': enhance_text,
+            })
+        data['equip_summary'] = equip_summary
         member_data.append(data)
-    return render(request, 'characters/team_detail.html', {'team': team, 'members': member_data})
+    return render(request, 'characters/team_detail.html', {
+        'team': team,
+        'members': member_data,
+        'is_owner': team.user == request.user,
+    })
 
 
 @login_required

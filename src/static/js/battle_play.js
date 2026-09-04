@@ -60,15 +60,19 @@
 
   function effectHtml(ev, eff, nameMap) {
     var targetName = nameMap[eff.target] || eff.target;
+    var tags = (eff.crit ? '❗暴击 ' : '') + (eff.combo ? '⚡连击 ' : '');
     if (eff.type === 'damage') {
       return '<span class="text-danger">💥 ' + targetName + ' 受到 ' + eff.value + ' 伤害' +
+        (tags ? '（' + tags.trim() + '）' : '') +
         (eff.down ? '，倒地！' : '') + '</span>';
     }
     if (eff.type === 'heal') {
-      return '<span class="text-success">💚 ' + targetName + ' 回复 ' + eff.value + ' 血量</span>';
+      return '<span class="text-success">💚 ' + targetName + ' 回复 ' + eff.value + ' 血量' +
+        (eff.crit ? '（❗暴击）' : '') + '</span>';
     }
     if (eff.type === 'revive') {
-      return '<span class="text-warning">✨ ' + targetName + ' 复活！回复 ' + eff.value + ' 血量</span>';
+      return '<span class="text-warning">✨ ' + targetName + ' 复活！回复 ' + eff.value + ' 血量' +
+        (eff.crit ? '（❗暴击）' : '') + '</span>';
     }
     return targetName;
   }

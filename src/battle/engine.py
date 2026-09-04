@@ -36,6 +36,7 @@ class SkillDef:
     target_scope: str         # enemy / ally / self
     value_multiplier: float = 1.0
     extra_targets: int = 0
+    extra_rule: str = 'speed_desc'   # 额外目标规则（004）：speed_desc 速度最高 / hp_asc 血量最低
     min_value: int = 100
     max_value: int = 0        # 0 表示无上限
     fail_if_target_alive: bool = False
@@ -70,6 +71,10 @@ class Combatant:
     acted: bool = False
     strategies: list = field(default_factory=list)    # [StrategyDef]
     skills: dict = field(default_factory=dict)        # {name: SkillDef}
+    # 装备特效几率（010）
+    crit_rate: float = 0.0    # 暴击率：属性+100 计算，结果×2
+    combo_rate: float = 0.0   # 法术连击率：追加 0.5 倍伤害（可再暴击）
+    ignore_rate: float = 0.0  # 防御忽视率：忽视对方对应防御的百分比
 
     def __post_init__(self):
         if self.hp is None:
@@ -262,58 +267,92 @@ def _resolve_target(scope: str, picker: str, skill: SkillDef, me: Combatant,
 
 def _extra_targets(skill: SkillDef, main_target, my_side: list, enemy_side: list,
                    scope: str) -> list:
-    """除主目标外，额外作用的速度最高 N 个存活单位（与主目标去重）"""
+    """除主目标外，额外作用的 N 个存活单位（与主目标去重）。
+    按技能额外目标规则排序（004）：伤害技能取速度最高，治疗技能取血量最低。"""
     side = enemy_side if scope == 'enemy' else my_side
-    alive = sorted([x for x in side if x.alive and x is not main_target],
-                   key=lambda x: x.speed, reverse=True)
+    alive = [x for x in side if x.alive and x is not main_target]
+    if skill.extra_rule == 'hp_asc':
+        alive.sort(key=lambda x: x.hp)
+    else:
+        alive.sort(key=lambda x: x.speed, reverse=True)
     return alive[:skill.extra_targets]
 
 
 def _apply_effect(actor: Combatant, skill: SkillDef, target: Combatant,
-                  side: str = '') -> dict:
-    """对单个目标结算技能效果，返回效果事件（by 为施法方 a/b，供赛后积分判定）"""
+                  side: str = '', rng: random.Random = None) -> list:
+    """对单个目标结算技能效果，返回效果事件列表（可能含主伤害+连击追加伤害）。
+
+    装备特效（010）：
+    - 防御忽视：始终生效，忽视对方对应防御的 ignore_rate 百分比
+    - 暴击：按 crit_rate 触发，攻击/治疗属性临时 +100 参与计算，计算结果×2
+    - 法术连击：法术伤害后按 combo_rate 触发，追加主伤害 0.5 倍的伤害（可再暴击）
+    """
+    rng = rng or random.Random()
+
     def clamp_low(v):
         return max(v, skill.min_value)
 
-    if skill.effect_type == 'phys_damage':
+    if skill.effect_type in ('phys_damage', 'mag_damage'):
         if not target.alive:
-            return None
-        value = clamp_low(actor.phys_atk - target.phys_def)
+            return []
+        if skill.effect_type == 'phys_damage':
+            atk = actor.phys_atk
+            defense = target.phys_def * (1 - actor.ignore_rate)
+        else:
+            atk = actor.mag_atk
+            defense = target.mag_def * (1 - actor.ignore_rate)
+        # 暴击：属性临时 +100 参与计算，结果×2
+        crit = rng.random() < actor.crit_rate
+        if crit:
+            atk += 100
+        value = clamp_low(int(round(atk - defense)))
+        if crit:
+            value *= 2
         target.hp = max(0, target.hp - value)
         if target.hp == 0:
             target.alive = False
-        return {'target': target.id, 'type': 'damage', 'value': value,
-                'hp': target.hp, 'down': not target.alive, 'by': side}
-
-    if skill.effect_type == 'mag_damage':
-        if not target.alive:
-            return None
-        value = clamp_low(actor.mag_atk - target.mag_def)
-        target.hp = max(0, target.hp - value)
-        if target.hp == 0:
-            target.alive = False
-        return {'target': target.id, 'type': 'damage', 'value': value,
-                'hp': target.hp, 'down': not target.alive, 'by': side}
+        effects = [{'target': target.id, 'type': 'damage', 'value': value,
+                    'hp': target.hp, 'down': not target.alive, 'by': side, 'crit': crit}]
+        # 法术连击（010）：法术伤害后追加主伤害 0.5 倍，目标不变，可再暴击
+        if skill.effect_type == 'mag_damage' and actor.combo_rate > 0 and target.alive:
+            if rng.random() < actor.combo_rate:
+                combo_crit = rng.random() < actor.crit_rate
+                combo_value = int(round(value * 0.5 * (2 if combo_crit else 1)))
+                target.hp = max(0, target.hp - combo_value)
+                if target.hp == 0:
+                    target.alive = False
+                effects.append({'target': target.id, 'type': 'damage', 'value': combo_value,
+                                'hp': target.hp, 'down': not target.alive, 'by': side,
+                                'crit': combo_crit, 'combo': True})
+        return effects
 
     if skill.effect_type == 'heal':
         if not target.alive:
-            return None
-        value = clamp_low(int(actor.heal * skill.value_multiplier))
+            return []
+        crit = rng.random() < actor.crit_rate
+        heal_attr = actor.heal + (100 if crit else 0)
+        value = clamp_low(int(heal_attr * skill.value_multiplier))
+        if crit:
+            value *= 2
         target.hp = min(target.max_hp, target.hp + value)
-        return {'target': target.id, 'type': 'heal', 'value': value,
-                'hp': target.hp, 'down': False, 'by': side}
+        return [{'target': target.id, 'type': 'heal', 'value': value,
+                 'hp': target.hp, 'down': False, 'by': side, 'crit': crit}]
 
     if skill.effect_type == 'revive':
         # 复活只对倒地目标生效（主目标由调用方保证倒地；防御性再校验一次）
         if target.alive:
-            return None
-        value = clamp_low(int(actor.heal * skill.value_multiplier))
+            return []
+        crit = rng.random() < actor.crit_rate
+        heal_attr = actor.heal + (100 if crit else 0)
+        value = clamp_low(int(heal_attr * skill.value_multiplier))
+        if crit:
+            value *= 2
         target.hp = min(target.max_hp, value)
         target.alive = True
-        return {'target': target.id, 'type': 'revive', 'value': value,
-                'hp': target.hp, 'down': False, 'by': side}
+        return [{'target': target.id, 'type': 'revive', 'value': value,
+                 'hp': target.hp, 'down': False, 'by': side, 'crit': crit}]
 
-    return None
+    return []
 
 
 def _execute_strategy(actor: Combatant, strategy: StrategyDef,
@@ -345,9 +384,7 @@ def _execute_strategy(actor: Combatant, strategy: StrategyDef,
                                              strategy.target_scope)
     event['action'] = f'使用 {skill.name}'
     for t in targets:
-        effect = _apply_effect(actor, skill, t, side)
-        if effect:
-            event['effects'].append(effect)
+        event['effects'].extend(_apply_effect(actor, skill, t, side, rng))
     round_log.append(event)
 
 
@@ -455,6 +492,13 @@ def run_battle(team_a: list, team_b: list, seed=None) -> BattleResult:
     return BattleResult(winner=winner, rounds=50, log=log, fighters=fighters)
 
 
+def battle_worker(pair):
+    """单场对战工作函数（模块顶层定义，供多进程池 pickling；引擎为纯逻辑，
+    子进程导入本模块不触发 Django 应用加载）"""
+    snap_a, snap_b = pair
+    return run_battle(snap_a, snap_b)
+
+
 # ---------------------------------------------------------------------------
 # 模型到引擎快照的转换（供视图层调用）
 # ---------------------------------------------------------------------------
@@ -470,6 +514,7 @@ def combatant_from_model(character, slot=0) -> Combatant:
             target_scope=skill.target_scope,
             value_multiplier=float(skill.value_multiplier),
             extra_targets=skill.extra_targets,
+            extra_rule=skill.extra_rule,
             min_value=skill.min_value,
             max_value=skill.max_value,
             fail_if_target_alive=skill.fail_if_target_alive,
@@ -498,6 +543,9 @@ def combatant_from_model(character, slot=0) -> Combatant:
         speed=attrs.speed,
         strategies=strategies,
         skills=skills,
+        crit_rate=attrs.crit_rate,
+        combo_rate=attrs.combo_rate,
+        ignore_rate=attrs.ignore_rate,
     )
 
 

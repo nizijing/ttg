@@ -6,6 +6,28 @@
   <a href="{% url 'battle:battle_create' %}" class="btn btn-primary">发起战斗</a>
 </div>
 
+{# 搜索与筛选表单（011）：GET 提交，关键字匹配我方或对手队伍名 #}
+<form method="get" class="row g-2 mb-3">
+  <div class="col-sm-5">
+    <input type="text" name="q" value="{{ keyword }}" class="form-control"
+           placeholder="搜索队伍名（我方或对手）">
+  </div>
+  <div class="col-sm-3">
+    <select name="result" class="form-select">
+      <option value="">全部结果</option>
+      <option value="a" {% if result_filter == 'a' %}selected{% endif %}>我方胜利</option>
+      <option value="b" {% if result_filter == 'b' %}selected{% endif %}>我方败北</option>
+      <option value="draw" {% if result_filter == 'draw' %}selected{% endif %}>平局</option>
+    </select>
+  </div>
+  <div class="col-auto">
+    <button type="submit" class="btn btn-outline-primary">搜索</button>
+    {% if keyword or result_filter %}
+      <a href="{% url 'battle:battle_list' %}" class="btn btn-outline-secondary">重置</a>
+    {% endif %}
+  </div>
+</form>
+
 {% if battles %}
 <div class="table-responsive">
   <table class="table table-hover align-middle bg-white rounded">
@@ -35,7 +57,33 @@
     </tbody>
   </table>
 </div>
+
+{# 分页控件（011）：跳转链接保留搜索关键字与结果筛选 #}
+{% if page_obj.paginator.num_pages > 1 %}
+<nav aria-label="战斗记录分页">
+  <ul class="pagination justify-content-center">
+    <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+      <a class="page-link" href="?{% if page_obj.has_previous %}q={{ keyword|urlencode }}&result={{ result_filter }}&page={{ page_obj.previous_page_number }}{% endif %}">上一页</a>
+    </li>
+    {% for num in page_obj.paginator.page_range %}
+      {% if num == page_obj.number %}
+      <li class="page-item active"><span class="page-link">{{ num }}</span></li>
+      {% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}
+      <li class="page-item">
+        <a class="page-link" href="?q={{ keyword|urlencode }}&result={{ result_filter }}&page={{ num }}">{{ num }}</a>
+      </li>
+      {% endif %}
+    {% endfor %}
+    <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+      <a class="page-link" href="?{% if page_obj.has_next %}q={{ keyword|urlencode }}&result={{ result_filter }}&page={{ page_obj.next_page_number }}{% endif %}">下一页</a>
+    </li>
+  </ul>
+</nav>
+{% endif %}
+<p class="text-muted small text-center">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页，共 {{ page_obj.paginator.count }} 条记录</p>
 {% else %}
-<div class="alert alert-info">还没有战斗记录。<a href="{% url 'battle:battle_create' %}">发起一场战斗</a>吧！</div>
+<div class="alert alert-info">
+  {% if keyword or result_filter %}没有符合条件的战斗记录，试试<a href="{% url 'battle:battle_list' %}">重置条件</a>。{% else %}还没有战斗记录。<a href="{% url 'battle:battle_create' %}">发起一场战斗</a>吧！{% endif %}
+</div>
 {% endif %}
 {% endblock %}

@@ -300,6 +300,97 @@ class FlowTestCase(TestCase):
         self.assertFalse(Battle.objects.filter(owner__username='alice').exists())
 
 
+class BattleSearchTestCase(TestCase):
+    """011：战斗记录搜索、结果筛选与分页；发起战斗页下拉过滤"""
+
+    def setUp(self):
+        # 数据迁移创建的 AI 队伍
+        self.ai_team = Team.objects.get(name='系统挑战队')
+        self.school_huaguo = School.objects.get(name='花果')
+        self.client.post(reverse('accounts:register'), {
+            'username': 'bob', 'password1': 'pass12345', 'password2': 'pass12345',
+        })
+        # 建角色 + 策略 + 满员队伍
+        for n in ['甲', '乙', '丙', '丁', '戊']:
+            self.client.post(reverse('characters:character_create'), {
+                'name': n, 'school': self.school_huaguo.pk,
+                'ti': 10, 'mo': 0, 'li': 10, 'nai': 10, 'minjie': 10,
+            })
+        chars = list(Character.objects.filter(user__username='bob'))
+        for c in chars:
+            self.client.post(reverse('characters:character_detail', args=[c.pk]), {
+                'action': 'add_strategy', 'priority': 1, 'target_scope': 'enemy',
+                'target_picker': 'cur_speed_max',
+                'skill': c.school.skills.first().pk, 'conditions': (),
+            })
+        self.client.post(reverse('characters:team_create'), {
+            'name': '猛虎队',
+            'slot_0': chars[0].pk, 'slot_1': chars[1].pk, 'slot_2': chars[2].pk,
+            'slot_3': chars[3].pk, 'slot_4': chars[4].pk,
+        })
+        self.my_team = Team.objects.get(name='猛虎队')
+
+    def _create_battle(self, result):
+        """直接造战斗记录（绕过引擎随机性，指定结果）"""
+        return Battle.objects.create(
+            owner=User.objects.get(username='bob'),
+            team_a=self.my_team, team_b=self.ai_team,
+            result=result, rounds=5, log=[], fighters={})
+
+    def test_battle_list_search_by_team_name(self):
+        """按队伍名搜索：命中我方或对手名字均可显示"""
+        self._create_battle('a')
+        resp = self.client.get(reverse('battle:battle_list'), {'q': '猛虎'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '猛虎队')
+        # 对手名（系统挑战队）命中也应显示
+        resp = self.client.get(reverse('battle:battle_list'), {'q': '系统挑战'})
+        self.assertContains(resp, '猛虎队')
+        # 无命中关键字返回空提示
+        resp = self.client.get(reverse('battle:battle_list'), {'q': '不存在的队伍'})
+        self.assertContains(resp, '没有符合条件的战斗记录')
+
+    def test_battle_list_result_filter(self):
+        """结果筛选：胜/负/平各自只显示对应记录"""
+        self._create_battle('a')
+        self._create_battle('b')
+        self._create_battle('draw')
+        resp = self.client.get(reverse('battle:battle_list'), {'result': 'a'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context['battles']), 1)
+        self.assertEqual(resp.context['battles'][0].result, 'a')
+        # 关键字 + 结果筛选组合
+        resp = self.client.get(reverse('battle:battle_list'), {'q': '猛虎', 'result': 'draw'})
+        self.assertEqual(len(resp.context['battles']), 1)
+        self.assertEqual(resp.context['battles'][0].result, 'draw')
+        # 无效结果值不报错，等同不过滤
+        resp = self.client.get(reverse('battle:battle_list'), {'result': 'x'})
+        self.assertEqual(len(resp.context['battles']), 3)
+
+    def test_battle_list_pagination(self):
+        """分页：每页 50 条，第二页返回剩余记录，参数保留"""
+        for _ in range(52):
+            self._create_battle('a')
+        resp = self.client.get(reverse('battle:battle_list'))
+        self.assertEqual(len(resp.context['battles']), 50)
+        self.assertEqual(resp.context['page_obj'].paginator.count, 52)
+        resp = self.client.get(reverse('battle:battle_list'),
+                               {'q': '猛虎', 'result': 'a', 'page': 2})
+        self.assertEqual(len(resp.context['battles']), 2)
+        # 分页链接保留搜索参数
+        self.assertContains(resp, 'q=%E7%8C%9B%E8%99%8E')
+
+    def test_battle_create_page_has_search_inputs(self):
+        """发起战斗页含下拉过滤搜索框与过滤脚本"""
+        resp = self.client.get(reverse('battle:battle_create'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'team-a-search')
+        self.assertContains(resp, 'team-b-search')
+        # 对手选项含 data-search 属性（队伍名 + 玩家名）
+        self.assertContains(resp, 'data-search')
+        self.assertContains(resp, '系统挑战队'.lower())
+
+
 class PermissionTestCase(TestCase):
     """权限控制"""
 

@@ -52,6 +52,14 @@
             属性点：体 {{ character.ti }} · 魔 {{ character.mo }} · 力 {{ character.li }} · 耐 {{ character.nai }} · 敏 {{ character.minjie }}
             <span class="text-secondary">（剩余 {{ character.remaining_points }} 点）</span>
           </div>
+          {% if attrs.crit_rate or attrs.combo_rate or attrs.ignore_rate %}
+          <div class="small mt-2">
+            装备特效：
+            {% if attrs.crit_rate %}<span class="badge bg-warning text-dark">暴击 {% widthratio attrs.crit_rate 1 100 %}%</span> {% endif %}
+            {% if attrs.combo_rate %}<span class="badge bg-warning text-dark">法术连击 {% widthratio attrs.combo_rate 1 100 %}%</span> {% endif %}
+            {% if attrs.ignore_rate %}<span class="badge bg-warning text-dark">防御忽视 {% widthratio attrs.ignore_rate 1 100 %}%</span>{% endif %}
+          </div>
+          {% endif %}
         </div>
 
         <hr>
@@ -237,6 +245,78 @@
           <button type="submit" class="btn btn-success mt-3">添加策略</button>
         </form>
         {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 装备配置（010） -->
+<div class="row g-3 mt-0">
+  <div class="col-12">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h5 class="card-title">装备配置</h5>
+        <p class="text-muted small mb-2">
+          每件装备可镶嵌 2 颗宝石（默认 {{ base_gem_level }} 级）；强化二选一：简易（宝石升至 {{ enhanced_gem_level }} 级）或特效强化（衣服/武器仅可简易）。
+          特效线性叠加：暴击每件 +1%（触发时对应属性 +100 且结果×2）、法术连击每件 +2%（追加 0.5 倍伤害）、防御忽视每件 +2%（始终生效）。
+        </p>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="save_equipment">
+          <div class="table-responsive">
+            <table class="table table-sm align-middle">
+              <thead>
+                <tr><th>槽位</th><th>宝石 1</th><th>宝石 2</th><th>强化方向</th><th>特效</th></tr>
+              </thead>
+              <tbody>
+                {% for slot in equipment_slots %}
+                <tr>
+                  <td class="fw-bold">{{ slot.name }}</td>
+                  <td>
+                    <select name="gem_{{ slot.slot }}_1" class="form-select form-select-sm">
+                      <option value="">无</option>
+                      {% for key, gname in slot.gem_options %}
+                      <option value="{{ key }}" {% if slot.current.gems and slot.current.gems.0 == key %}selected{% endif %}>{{ gname }}</option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                  <td>
+                    <select name="gem_{{ slot.slot }}_2" class="form-select form-select-sm">
+                      <option value="">无</option>
+                      {% for key, gname in slot.gem_options %}
+                      <option value="{{ key }}" {% if slot.current.gems and slot.current.gems.1 == key %}selected{% endif %}>{{ gname }}</option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                  <td>
+                    <select name="enhance_{{ slot.slot }}" class="form-select form-select-sm">
+                      <option value="">无</option>
+                      <option value="attribute" {% if slot.current.enhance == 'attribute' %}selected{% endif %}>简易（宝石升至 {{ enhanced_gem_level }} 级）</option>
+                      {% if slot.effect_allowed %}
+                      <option value="effect" {% if slot.current.enhance == 'effect' %}selected{% endif %}>特效强化</option>
+                      {% endif %}
+                    </select>
+                  </td>
+                  <td>
+                    {% if slot.effect_allowed %}
+                    <select name="effect_{{ slot.slot }}" class="form-select form-select-sm">
+                      <option value="">无</option>
+                      {% for key, label in effect_choices %}
+                      <option value="{{ key }}" {% if slot.current.effect == key %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    {% else %}
+                    <span class="text-muted small">仅可简易</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <button type="submit" class="btn btn-primary" {% if locked %}disabled{% endif %}>保存装备配置</button>
+          {% if locked %}<span class="text-muted small ms-2">赛事期间装备已锁定</span>{% endif %}
+        </form>
       </div>
     </div>
   </div>

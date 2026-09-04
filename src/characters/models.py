@@ -7,7 +7,7 @@
 from django.conf import settings
 from django.db import models
 
-from .attributes import TOTAL_POINTS, compute_attributes
+from .attributes import TOTAL_POINTS, Attributes, compute_attributes
 
 
 class CharacterType(models.TextChoices):
@@ -46,6 +46,10 @@ class Skill(models.Model):
         HEAL = 'heal', '治疗'
         REVIVE = 'revive', '复活'
 
+    class ExtraRule(models.TextChoices):
+        SPEED_DESC = 'speed_desc', '速度最高'
+        HP_ASC = 'hp_asc', '血量最低'
+
     name = models.CharField('技能名称', max_length=50, unique=True)
     school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='skills', verbose_name='所属门派')
     description = models.TextField('描述', blank=True, default='')
@@ -54,7 +58,10 @@ class Skill(models.Model):
     value_multiplier = models.DecimalField('数值倍率', max_digits=4, decimal_places=2, default=1,
                                            help_text='伤害/治疗/复活数值按此倍率计算，如推气过宫治疗量×2')
     extra_targets = models.PositiveSmallIntegerField('额外目标数', default=0,
-                                                     help_text='除主目标外，按速度最高额外作用的目标数')
+                                                     help_text='除主目标外额外作用的目标数')
+    extra_rule = models.CharField('额外目标规则', max_length=12, choices=ExtraRule.choices,
+                                  default=ExtraRule.SPEED_DESC,
+                                  help_text='额外目标的选取方式：速度最高（伤害技能）或血量最低（治疗技能，004）')
     min_value = models.PositiveIntegerField('最低数值', default=100)
     max_value = models.PositiveIntegerField('最高数值', default=0,
                                             help_text='0 表示无上限（如血量上限）')
@@ -81,6 +88,8 @@ class Character(models.Model):
     li = models.PositiveIntegerField('力', default=0)
     nai = models.PositiveIntegerField('耐', default=0)
     minjie = models.PositiveIntegerField('敏', default=0)
+    # 装备配置（010）：{槽位: {'gems': [宝石键, ...], 'enhance': 'attribute'/'effect', 'effect': 特效键}}
+    equipment = models.JSONField('装备', default=dict, blank=True)
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
 
     class Meta:
@@ -106,8 +115,24 @@ class Character(models.Model):
         return TOTAL_POINTS - self.allocated_points
 
     def attributes(self):
-        """最终属性（Attributes 对象）"""
-        return compute_attributes(self.character_type, self.ti, self.mo, self.li, self.nai, self.minjie)
+        """最终属性（Attributes 对象）：基础属性 + 属性点 + 装备宝石加成与特效（010）"""
+        from .equipment import equipment_bonuses
+        base = compute_attributes(self.character_type, self.ti, self.mo, self.li,
+                                  self.nai, self.minjie)
+        bonuses, effects = equipment_bonuses(self.equipment, self.character_type)
+        return Attributes(
+            hp=base.max_hp + bonuses['hp'],
+            max_hp=base.max_hp + bonuses['hp'],
+            phys_atk=base.phys_atk + bonuses['phys_atk'],
+            mag_atk=base.mag_atk + bonuses['mag_atk'],
+            phys_def=base.phys_def + bonuses['phys_def'],
+            mag_def=base.mag_def + bonuses['mag_def'],
+            heal=base.heal + bonuses['heal'],
+            speed=base.speed + bonuses['speed'],
+            crit_rate=effects['crit'],
+            combo_rate=effects['combo'],
+            ignore_rate=effects['ignore'],
+        )
 
     def attributes_dict(self) -> dict:
         """最终属性字典，供模板展示"""

@@ -86,3 +86,47 @@ class TeamBrowseTestCase(TestCase):
             'slot_3': '', 'slot_4': ''})
         self.assertContains(resp, '队伍名称已存在')
         self.assertEqual(Team.objects.filter(name='重名测试').count(), 1)
+
+    def test_view_other_player_team_readonly(self):
+        """008：所有玩家可查看其他玩家的队伍配置，但不可修改（只读）"""
+        self._register('alice')
+        team = self._create_team('Alice战队')
+        # 切换到 bob 查看 alice 的队伍
+        self.client.post(reverse('accounts:logout'))
+        self._register('bob')
+        resp = self.client.get(reverse('characters:team_detail', args=[team.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '仅可查看，不可修改')
+        self.assertContains(resp, 'alice')  # 显示拥有者
+        self.assertNotContains(resp, '删除队伍')  # 无删除按钮
+        self.assertNotContains(resp, '用这支队伍战斗')
+
+    def test_owner_sees_modify_buttons(self):
+        """拥有者能看到删除/战斗按钮"""
+        self._register('alice')
+        team = self._create_team('Alice战队')
+        resp = self.client.get(reverse('characters:team_detail', args=[team.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '删除队伍')
+        self.assertContains(resp, '用这支队伍战斗')
+        self.assertNotContains(resp, '仅可查看，不可修改')
+
+    def test_other_player_cannot_delete_team(self):
+        """008：其他玩家不可删除他人队伍"""
+        self._register('alice')
+        team = self._create_team('Alice战队')
+        self.client.post(reverse('accounts:logout'))
+        self._register('bob')
+        resp = self.client.post(reverse('characters:team_delete', args=[team.pk]))
+        self.assertEqual(resp.status_code, 403)
+        self.assertTrue(Team.objects.filter(name='Alice战队').exists())
+
+    def test_team_detail_shows_equipment_and_strategies(self):
+        """008：队伍详情展示成员的装备与策略配置"""
+        self._register('alice')
+        team = self._create_team('Alice战队')
+        resp = self.client.get(reverse('characters:team_detail', args=[team.pk]))
+        self.assertContains(resp, '装备')
+        self.assertContains(resp, '行动策略')
+        self.assertContains(resp, '泼天乱棍')  # 花果技能
+

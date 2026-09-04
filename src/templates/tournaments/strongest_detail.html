@@ -30,20 +30,22 @@
 
 <div class="card shadow-sm mb-3">
   <div class="card-body">
-    <h6 class="card-title">🏆 最强 10 队</h6>
+    <h6 class="card-title">🏆 最强 10 队（按决赛名次）</h6>
+    <p class="text-muted small mb-2">决赛总分 = 决赛胜×2 + 决赛平；冠军标签即决赛第 1 名。</p>
     {% if top10 %}
     <div class="table-responsive">
       <table class="table table-sm align-middle">
-        <thead><tr><th>排名</th><th>队伍</th><th>组合</th><th>标签</th><th>胜率</th><th>胜/场</th></tr></thead>
+        <thead><tr><th>决赛名次</th><th>队伍</th><th>组合</th><th>标签</th><th>决赛 胜/平/负</th><th>决赛总分</th><th>资格赛胜率</th></tr></thead>
         <tbody>
           {% for q in top10 %}
           <tr>
-            <td>{{ forloop.counter }}</td>
+            <td>{% if q.final_rank %}{{ q.final_rank }}{% else %}-{% endif %}</td>
             <td>{{ q.team.name }}</td>
             <td>{{ q.combo }}</td>
             <td>{% for label in q.team.labels %}<span class="badge bg-info text-dark">{{ label }}</span> {% endfor %}</td>
+            <td>{% if q.final_rank %}{{ q.final_wins }} / {{ q.final_draws }} / {{ q.final_losses }}{% else %}-{% endif %}</td>
+            <td>{% if q.final_rank %}{{ q.final_score }}{% else %}-{% endif %}</td>
             <td>{{ q.win_rate|floatformat:1 }}%</td>
-            <td>{{ q.wins }} / {{ q.battles }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -57,19 +59,21 @@
 
 <div class="card shadow-sm">
   <div class="card-body">
-    <h6 class="card-title">海选池（全部入池队伍）</h6>
+    <h6 class="card-title">海选池（全部入池队伍，按资格赛胜率降序）</h6>
     {% if all_teams %}
     <div class="table-responsive">
       <table class="table table-sm align-middle">
-        <thead><tr><th>队伍</th><th>组合</th><th>标签</th><th>胜率</th><th>胜/负/场</th></tr></thead>
+        <thead><tr><th>队伍</th><th>组合</th><th>标签</th><th>资格赛 胜/负/场</th><th>资格赛胜率</th><th>决赛名次</th><th>决赛 胜/平/负</th></tr></thead>
         <tbody>
           {% for q in all_teams %}
           <tr>
             <td>{{ q.team.name }}</td>
             <td>{{ q.combo }}</td>
             <td>{% for label in q.team.labels %}<span class="badge bg-info text-dark">{{ label }}</span> {% endfor %}</td>
-            <td>{{ q.win_rate|floatformat:1 }}%</td>
             <td>{{ q.wins }} / {{ q.losses }} / {{ q.battles }}</td>
+            <td>{{ q.win_rate|floatformat:1 }}%</td>
+            <td>{% if q.final_rank %}{{ q.final_rank }}{% else %}-{% endif %}</td>
+            <td>{% if q.final_rank %}{{ q.final_wins }} / {{ q.final_draws }} / {{ q.final_losses }}{% else %}-{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

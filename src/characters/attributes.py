@@ -47,7 +47,8 @@ ATTRIBUTE_KEYS = ['hp', 'phys_atk', 'mag_atk', 'phys_def', 'mag_def', 'heal', 's
 
 @dataclass
 class Attributes:
-    """角色最终属性。hp/max_hp 为整数，其余保留数值。"""
+    """角色最终属性。hp/max_hp 为整数，其余保留数值。
+    crit_rate/combo_rate/ignore_rate 为装备特效几率（010）。"""
     hp: int
     max_hp: int
     phys_atk: int
@@ -56,6 +57,9 @@ class Attributes:
     mag_def: int
     heal: int
     speed: int
+    crit_rate: float = 0.0
+    combo_rate: float = 0.0
+    ignore_rate: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)

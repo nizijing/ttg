@@ -4,6 +4,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from characters.models import Team
@@ -142,7 +143,7 @@ def strongest_start(request):
         if advance_mode not in QualifierSearch.AdvanceMode.values:
             advance_mode = QualifierSearch.AdvanceMode.RATE
         try:
-            advance_value = int(request.POST.get('advance_value', 20))
+            advance_value = int(request.POST.get('advance_value', 50))
         except (TypeError, ValueError):
             advance_value = 20
         advance_value = max(1, min(advance_value, 100))
@@ -157,8 +158,26 @@ def strongest_start(request):
 
 
 def _start_qualifier_async(search_pk):
-    """后台线程执行海选（含决赛与特殊标签授予）"""
+    """后台线程执行海选（含决赛与特殊标签授予）。
+
+    同时清理遗留的僵尸 running 海选：服务器重启会杀死后台线程，
+    已无战斗进度的 running 记录标记为已结束（中断），避免永远卡在进行中。
+    """
     import threading
+    from datetime import timedelta
+    from django.utils import timezone
+    from .models import QualifierSearch
+    from battle.models import Battle
+
+    # 僵尸判定：running 且最近 30 分钟无新战斗记录（海选迭代持续产生对战）
+    stale_cutoff = timezone.now() - timedelta(minutes=30)
+    for s in QualifierSearch.objects.filter(status=QualifierSearch.Status.RUNNING):
+        last = (Battle.objects.filter(Q(team_a__qualifier_entries__search=s) |
+                                      Q(team_b__qualifier_entries__search=s))
+                .order_by('-created_at').first())
+        if last is None or last.created_at < stale_cutoff:
+            QualifierSearch.objects.filter(pk=s.pk).update(
+                status=QualifierSearch.Status.FINISHED, finished_at=timezone.now())
 
     def _worker(pk):
         from django.db import close_old_connections
@@ -175,13 +194,16 @@ def _start_qualifier_async(search_pk):
 
 @login_required
 def strongest_detail(request, pk):
-    """海选回顾：最强 10 队 + 海选池全部队伍（仅管理员）"""
+    """海选回顾：最强 10 队（按决赛名次，与冠军标签一致）+ 海选池全部队伍
+    （按资格赛胜率降序，仅管理员）"""
     if not _ensure_admin(request.user):
         raise PermissionDenied('最强队伍海选仅管理员可用')
     from .models import QualifierSearch, QualifierTeam
     search = get_object_or_404(QualifierSearch, pk=pk)
-    top10 = services.qualifier_top_by_rate(search, n=10)
-    all_teams = (QualifierTeam.objects.filter(search=search)
-                 .select_related('team', 'team__user').order_by('combo', 'team__name'))
+    top10 = services.qualifier_top_by_final(search, n=10)
+    all_teams = sorted(
+        QualifierTeam.objects.filter(search=search)
+        .select_related('team', 'team__user'),
+        key=lambda q: (-q.win_rate, -q.wins))
     return render(request, 'tournaments/strongest_detail.html', {
         'search': search, 'top10': top10, 'all_teams': all_teams})

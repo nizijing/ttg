@@ -95,8 +95,8 @@ class QualifierSearch(models.Model):
     iterations = models.PositiveIntegerField('迭代次数', default=30)
     advance_mode = models.CharField('晋级方式', max_length=10, choices=AdvanceMode.choices,
                                     default=AdvanceMode.RATE)
-    advance_value = models.PositiveIntegerField('晋级阈值', default=20,
-                                                help_text='按百分比时为百分数（20=20%），按队伍数时为队伍数')
+    advance_value = models.PositiveIntegerField('晋级阈值', default=50,
+                                                help_text='按百分比时为百分数（50=50%），按队伍数时为队伍数')
     status = models.CharField('状态', max_length=10, choices=Status.choices,
                               default=Status.RUNNING)
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
@@ -124,9 +124,15 @@ class QualifierTeam(models.Model):
     team = models.ForeignKey('characters.Team', on_delete=models.PROTECT,
                              related_name='qualifier_entries', verbose_name='队伍')
     combo = models.CharField('阵容组合', max_length=10)   # 形如 "3-1-1"（战-法-辅）
+    # 资格赛（海选迭代阶段）战绩
     wins = models.PositiveSmallIntegerField('胜', default=0)
     losses = models.PositiveSmallIntegerField('负', default=0)
     battles = models.PositiveSmallIntegerField('场次', default=0)
+    # 决赛战绩与名次（run_qualifier_final 结束后写入）
+    final_wins = models.PositiveSmallIntegerField('决赛胜', default=0)
+    final_draws = models.PositiveSmallIntegerField('决赛平', default=0)
+    final_losses = models.PositiveSmallIntegerField('决赛负', default=0)
+    final_rank = models.PositiveSmallIntegerField('决赛名次', null=True, blank=True)
 
     class Meta:
         verbose_name = '海选队伍'
@@ -137,5 +143,16 @@ class QualifierTeam(models.Model):
 
     @property
     def win_rate(self) -> float:
-        """胜率：胜场 / 总场次"""
+        """资格赛胜率：胜场 / 总场次"""
         return (self.wins / self.battles * 100) if self.battles else 0.0
+
+    @property
+    def final_score(self) -> int:
+        """决赛总分：胜利数*2 + 平局数（007 计分规则）"""
+        return self.final_wins * 2 + self.final_draws
+
+    @property
+    def final_rate(self) -> float:
+        """决赛胜率：胜场 / 决赛场次"""
+        total = self.final_wins + self.final_draws + self.final_losses
+        return (self.final_wins / total * 100) if total else 0.0

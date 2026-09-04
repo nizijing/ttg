@@ -7,9 +7,9 @@ from django.test import SimpleTestCase
 
 from battle.engine import (BattleError, Combatant, SkillDef, StrategyDef,
                            _apply_effect, _check_team, _conditions_met,
-                           _execute_strategy, _jitter_speed, _jitter_unique,
-                           _resolve_target, _round_settlement, pick_target,
-                           run_battle)
+                           _execute_strategy, _extra_targets, _jitter_speed,
+                           _jitter_unique, _resolve_target, _round_settlement,
+                           pick_target, run_battle)
 
 
 def skill(name='测试技能', effect_type='phys_damage', target_scope='enemy',
@@ -280,21 +280,21 @@ class EffectTest(SimpleTestCase):
     def test_phys_damage_formula(self):
         actor = fighter('a', atk=1300)
         target = fighter('t', hp=5000, defense=700)
-        eff = _apply_effect(actor, skill(), target)
+        eff = _apply_effect(actor, skill(), target)[0]
         self.assertEqual(eff['value'], 600)  # 1300-700
         self.assertEqual(target.hp, 4400)
 
     def test_phys_damage_min_value(self):
         actor = fighter('a', atk=100)
         target = fighter('t', hp=5000, defense=1000)
-        eff = _apply_effect(actor, skill(), target)
+        eff = _apply_effect(actor, skill(), target)[0]
         self.assertEqual(eff['value'], 100)  # 100-1000 为负，按最低100
         self.assertEqual(target.hp, 4900)
 
     def test_phys_damage_knock_down(self):
         actor = fighter('a', atk=1300)
         target = fighter('t', hp=500, defense=700)
-        eff = _apply_effect(actor, skill(), target)
+        eff = _apply_effect(actor, skill(), target)[0]
         self.assertEqual(eff['down'], True)
         self.assertEqual(target.hp, 0)
         self.assertFalse(target.alive)
@@ -304,35 +304,35 @@ class EffectTest(SimpleTestCase):
                           max_hp=3000, phys_atk=0, mag_atk=1000, phys_def=900,
                           mag_def=400, heal=0, speed=500, strategies=[], skills={})
         target = fighter('t', hp=5000, defense=700)
-        eff = _apply_effect(actor, skill('击水三千', 'mag_damage'), target)
+        eff = _apply_effect(actor, skill('击水三千', 'mag_damage'), target)[0]
         self.assertEqual(eff['value'], 1000 - 400)  # 法攻1000-法防400
         self.assertEqual(target.hp, 4400)
 
     def test_heal_multiplier_and_cap(self):
         actor = support('s', heal=200)
         target = fighter('t', hp=9000, max_hp=10000)
-        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=2), target)
+        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=2), target)[0]
         self.assertEqual(eff['value'], 400)  # 200*2
         self.assertEqual(target.hp, 9400)
 
     def test_heal_cannot_exceed_max(self):
         actor = support('s', heal=200)
         target = fighter('t', hp=9900, max_hp=10000)
-        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=2), target)
+        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=2), target)[0]
         self.assertEqual(target.hp, 10000)  # 封顶
         self.assertEqual(eff['value'], 400)
 
     def test_heal_min_value(self):
         actor = support('s', heal=40)
         target = fighter('t', hp=5000, max_hp=10000)
-        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=1), target)
+        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=1), target)[0]
         self.assertEqual(eff['value'], 100)  # 最低100
 
     def test_revive_restores_hp(self):
         actor = support('s', heal=300)
         target = fighter('t', hp=0, max_hp=10000)
         target.alive = False
-        eff = _apply_effect(actor, skill('我佛慈悲', 'revive', 'ally', fail_if_target_alive=True), target)
+        eff = _apply_effect(actor, skill('我佛慈悲', 'revive', 'ally', fail_if_target_alive=True), target)[0]
         self.assertEqual(eff['type'], 'revive')
         self.assertEqual(eff['value'], 300)
         self.assertTrue(target.alive)
@@ -361,6 +361,83 @@ class EffectTest(SimpleTestCase):
         _execute_strategy(actor, picker_strategy, my_side, enemy_side, random.Random(1), round_log)
         self.assertEqual(round_log[0]['failed'], True)
         self.assertEqual(target.hp, 8000)  # 血量不变
+
+
+class EquipmentEffectsTest(SimpleTestCase):
+    """装备特效（010）：暴击、法术连击、防御忽视"""
+
+    def test_crit_doubles_damage(self):
+        """暴击：攻击+100 参与计算，结果×2（crit_rate=1 保证触发）"""
+        actor = fighter('a', atk=1300)
+        actor.crit_rate = 1.0
+        target = fighter('t', hp=10000, defense=700)
+        eff = _apply_effect(actor, skill(), target, rng=random.Random(1))[0]
+        self.assertTrue(eff['crit'])
+        self.assertEqual(eff['value'], (1300 + 100 - 700) * 2)
+
+    def test_no_crit_when_rate_zero(self):
+        actor = fighter('a', atk=1300)
+        target = fighter('t', hp=10000, defense=700)
+        eff = _apply_effect(actor, skill(), target, rng=random.Random(1))[0]
+        self.assertFalse(eff['crit'])
+        self.assertEqual(eff['value'], 600)
+
+    def test_ignore_defense(self):
+        """防御忽视：始终生效，忽视对方对应防御的百分比"""
+        actor = fighter('a', atk=1300)
+        actor.ignore_rate = 0.5
+        target = fighter('t', hp=10000, defense=700)
+        eff = _apply_effect(actor, skill(), target, rng=random.Random(1))[0]
+        self.assertEqual(eff['value'], 1300 - int(round(700 * 0.5)))
+
+    def test_combo_appends_half_damage(self):
+        """法术连击：法术伤害后追加 0.5 倍伤害，目标不变，可再暴击"""
+        actor = Combatant(id='a', name='a', character_type='mage', school='须弥海',
+                          max_hp=3000, phys_atk=0, mag_atk=1000, phys_def=900,
+                          mag_def=400, heal=0, speed=500, strategies=[], skills={})
+        actor.combo_rate = 1.0
+        target = fighter('t', hp=10000, defense=400)
+        effects = _apply_effect(actor, skill('击水三千', 'mag_damage'), target, rng=random.Random(1))
+        self.assertEqual(len(effects), 2)
+        main, combo = effects
+        self.assertEqual(main['value'], 1000 - 400)
+        self.assertTrue(combo['combo'])
+        self.assertEqual(combo['value'], 300)  # 600*0.5，crit_rate=0 不再暴击
+        self.assertEqual(target.hp, 10000 - 600 - 300)
+
+    def test_crit_heal(self):
+        """暴击治疗：治疗量+100 参与计算，结果×2"""
+        actor = support('s', heal=200)
+        actor.crit_rate = 1.0
+        target = fighter('t', hp=5000, max_hp=10000)
+        eff = _apply_effect(actor, skill('推气过宫', 'heal', 'ally', value_multiplier=2),
+                            target, rng=random.Random(1))[0]
+        self.assertTrue(eff['crit'])
+        self.assertEqual(eff['value'], (200 + 100) * 2 * 2)
+
+    def test_heal_extra_targets_hp_asc(self):
+        """004：推气过宫额外目标为我方血量最低的 2 个单位"""
+        heal_skill = SkillDef(name='推气过宫', effect_type='heal', target_scope='ally',
+                              value_multiplier=2, extra_targets=2, extra_rule='hp_asc')
+        me = support('healer', heal=200)
+        low1 = fighter('low1', hp=1000, max_hp=10000, speed=600)
+        low2 = fighter('low2', hp=2000, max_hp=10000, speed=500)
+        high = fighter('high', hp=9000, max_hp=10000, speed=700)
+        my_side = [me, low1, low2, high]
+        extras = _extra_targets(heal_skill, me, my_side, [], 'ally')
+        self.assertEqual([c.name for c in extras], ['low1', 'low2'])
+
+    def test_damage_extra_targets_still_speed_desc(self):
+        """伤害技能额外目标仍按速度最高（004 未改动）"""
+        dmg_skill = SkillDef(name='泼天乱棍', effect_type='phys_damage', target_scope='enemy',
+                             extra_targets=2, extra_rule='speed_desc')
+        me = fighter('me', atk=1300)
+        e1 = fighter('e1', speed=100, hp=10000)
+        e2 = fighter('e2', speed=600, hp=10000)
+        e3 = fighter('e3', speed=500, hp=10000)
+        enemy_side = [e1, e2, e3]
+        extras = _extra_targets(dmg_skill, me, [], enemy_side, 'enemy')
+        self.assertEqual([c.name for c in extras], ['e2', 'e3'])
 
 
 class BattleFlowTest(SimpleTestCase):

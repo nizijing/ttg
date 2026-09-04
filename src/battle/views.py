@@ -3,6 +3,8 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from characters.models import Team
@@ -10,12 +12,37 @@ from characters.models import Team
 from .engine import BattleError, team_snapshots, run_battle
 from .models import Battle
 
+# 战斗记录每页条数（011）
+BATTLE_PAGE_SIZE = 50
+
 
 @login_required
 def battle_list(request):
-    """我的战斗历史"""
+    """我的战斗历史：支持队伍名搜索、结果筛选与分页（011）"""
     battles = Battle.objects.filter(owner=request.user).select_related('team_a', 'team_b')
-    return render(request, 'battle/battle_list.html', {'battles': battles})
+
+    # 队伍名关键字：我方或对手名字命中即显示
+    keyword = (request.GET.get('q') or '').strip()
+    if keyword:
+        battles = battles.filter(
+            Q(team_a__name__icontains=keyword) | Q(team_b__name__icontains=keyword))
+
+    # 结果筛选：a=胜 b=负 draw=平
+    result_filter = request.GET.get('result') or ''
+    if result_filter in ('a', 'b', 'draw'):
+        battles = battles.filter(result=result_filter)
+
+    battles = battles.order_by('-created_at')
+
+    # 分页：每页 50 条，保留当前搜索参数
+    paginator = Paginator(battles, BATTLE_PAGE_SIZE)
+    page_obj = paginator.get_page(request.GET.get('page'))
+    return render(request, 'battle/battle_list.html', {
+        'page_obj': page_obj,
+        'battles': page_obj.object_list,
+        'keyword': keyword,
+        'result_filter': result_filter,
+    })
 
 
 @login_required
