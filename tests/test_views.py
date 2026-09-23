@@ -391,6 +391,85 @@ class BattleSearchTestCase(TestCase):
         self.assertContains(resp, '系统挑战队'.lower())
 
 
+class BattleDeleteTestCase(TestCase):
+    """011：管理员批量删除战斗记录；管理员可见全部记录与回放"""
+
+    def setUp(self):
+        # 数据迁移创建的 AI 队伍
+        self.ai_team = Team.objects.get(name='系统挑战队')
+        # 先创建的用户默认成为管理员（009 规则，pk 最小的真实用户）
+        self.admin = User.objects.create_user(username='admin1', password='pass12345')
+        self.player = User.objects.create_user(username='player1', password='pass12345')
+
+    def _make_battle(self, owner, result='a'):
+        """直接造一条战斗记录"""
+        return Battle.objects.create(
+            owner=owner, team_a=self.ai_team, team_b=self.ai_team,
+            result=result, rounds=3, log=[], fighters={})
+
+    def test_admin_sees_all_battles(self):
+        """管理员战斗记录页显示全部玩家记录，含勾选框与删除按钮"""
+        self._make_battle(self.admin)
+        self._make_battle(self.player)
+        self.client.login(username='admin1', password='pass12345')
+        resp = self.client.get(reverse('battle:battle_list'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context['is_admin'])
+        self.assertEqual(len(resp.context['battles']), 2)
+        self.assertContains(resp, 'battle_ids')
+        self.assertContains(resp, '删除勾选记录')
+        self.assertContains(resp, '发起人')
+
+    def test_player_sees_only_own_battles(self):
+        """普通玩家仅见本人记录，无勾选框与删除按钮"""
+        self._make_battle(self.admin)
+        own = self._make_battle(self.player)
+        self.client.login(username='player1', password='pass12345')
+        resp = self.client.get(reverse('battle:battle_list'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.context['is_admin'])
+        self.assertEqual([b.pk for b in resp.context['battles']], [own.pk])
+        self.assertNotContains(resp, 'battle_ids')
+
+    def test_admin_delete_selected(self):
+        """管理员勾选删除：仅删除勾选的记录"""
+        keep = self._make_battle(self.admin)
+        del1 = self._make_battle(self.player)
+        del2 = self._make_battle(self.player, result='draw')
+        self.client.login(username='admin1', password='pass12345')
+        resp = self.client.post(reverse('battle:battle_delete'),
+                                {'battle_ids': [str(del1.pk), str(del2.pk)]})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(Battle.objects.count(), 1)
+        self.assertTrue(Battle.objects.filter(pk=keep.pk).exists())
+
+    def test_player_delete_forbidden(self):
+        """普通玩家删除被拒绝（403），记录保留"""
+        b = self._make_battle(self.player)
+        self.client.login(username='player1', password='pass12345')
+        resp = self.client.post(reverse('battle:battle_delete'),
+                                {'battle_ids': [str(b.pk)]})
+        self.assertEqual(resp.status_code, 403)
+        self.assertTrue(Battle.objects.filter(pk=b.pk).exists())
+
+    def test_delete_preserves_search_filters(self):
+        """删除后返回列表页时保留搜索关键字与结果筛选"""
+        self._make_battle(self.player)
+        self.client.login(username='admin1', password='pass12345')
+        resp = self.client.post(reverse('battle:battle_delete'),
+                                {'battle_ids': [], 'q': '系统挑战', 'result': 'a'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn('q=', resp.url)
+        self.assertIn('result=a', resp.url)
+
+    def test_admin_can_view_others_battle_detail(self):
+        """管理员可回放他人的战斗记录"""
+        b = self._make_battle(self.player)
+        self.client.login(username='admin1', password='pass12345')
+        resp = self.client.get(reverse('battle:battle_detail', args=[b.pk]))
+        self.assertEqual(resp.status_code, 200)
+
+
 class PermissionTestCase(TestCase):
     """权限控制"""
 

@@ -17,4 +17,5 @@ urlpatterns = [
     path('teams/create/', views.team_create, name='team_create'),
     path('teams/<int:pk>/', views.team_detail, name='team_detail'),
     path('teams/<int:pk>/delete/', views.team_delete, name='team_delete'),
+    path('teams/<int:pk>/copy/', views.team_copy, name='team_copy'),
 ]

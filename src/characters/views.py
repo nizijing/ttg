@@ -450,6 +450,54 @@ def team_delete(request, pk):
 
 
 @login_required
+def team_copy(request, pk):
+    """队伍拷贝（008）：拷贝任意玩家或 AI 的队伍，同时拷贝其全部角色
+    （属性点/装备/行动策略），新队伍拥有者为当前用户。
+    拷贝的角色名追加「-拷贝」后缀；新队伍名称由用户填写且全局不可重复。"""
+    team = get_object_or_404(Team, pk=pk)
+    if request.method != 'POST':
+        return redirect('characters:team_detail', pk=team.pk)
+    name = request.POST.get('name', '').strip()
+    errors = []
+    if not name:
+        errors.append('新队伍名称不能为空')
+    if len(name) > 30:
+        errors.append('新队伍名称不能超过 30 个字符')
+    if not errors and Team.objects.filter(name=name).exists():
+        errors.append('队伍名称已存在，所有队伍名称均不可重复')
+    if errors:
+        for e in errors:
+            messages.error(request, e)
+        return redirect('characters:team_detail', pk=team.pk)
+
+    suffix = '-拷贝'
+    try:
+        with transaction.atomic():
+            new_team = Team.objects.create(user=request.user, name=name)
+            members = team.members   # 按槽位排序
+            for slot, c in enumerate(members):
+                # 角色重名处理：追加「-拷贝」，超长时截断原角色名
+                char_name = c.name if len(c.name) + len(suffix) <= 30 \
+                    else c.name[:30 - len(suffix)]
+                char_name += suffix
+                char = Character.objects.create(
+                    user=request.user, name=char_name, school=c.school,
+                    ti=c.ti, mo=c.mo, li=c.li, nai=c.nai, minjie=c.minjie,
+                    equipment=dict(c.equipment or {}))
+                for s in c.strategies.select_related('skill').order_by('priority'):
+                    ActionStrategy.objects.create(
+                        character=char, priority=s.priority,
+                        target_scope=s.target_scope, target_picker=s.target_picker,
+                        skill=s.skill, conditions=list(s.conditions or []))
+                TeamMember.objects.create(team=new_team, character=char, slot=slot)
+    except IntegrityError:
+        messages.error(request, '队伍名称已存在，所有队伍名称均不可重复')
+        return redirect('characters:team_detail', pk=team.pk)
+    messages.success(request, f'已拷贝队伍「{team.name}」为「{new_team.name}」')
+    return redirect('characters:team_detail', pk=new_team.pk)
+
+
+@login_required
 def team_browse(request):
     """队伍管理（008）：展示所有队伍及拥有者，默认按胜率降序取 50 支，支持多维组合筛选"""
     from collections import defaultdict

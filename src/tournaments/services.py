@@ -260,7 +260,8 @@ def generate_ai_team(rng):
 
 
 def run_tournament(tournament, rng=None):
-    """开赛：补齐队伍后全部两两对战，计算积分与排名。赛事期间不允许变更队伍。"""
+    """开赛：补齐队伍后全部两两对战，计算积分与排名。赛事期间不允许变更队伍。
+    AI 之间的对战不做记录（007），仅参与积分与排名计算。"""
     if tournament.status == Tournament.Status.FINISHED:
         return
     rng = rng or random.Random()
@@ -275,10 +276,12 @@ def run_tournament(tournament, rng=None):
 
         for e1, e2 in combinations(entries, 2):
             result = run_battle(team_snapshots(e1.team), team_snapshots(e2.team))
-            Battle.objects.create(
-                owner=tournament.host, team_a=e1.team, team_b=e2.team,
-                result=result.winner, rounds=result.rounds,
-                log=result.log, fighters=result.fighters)
+            # AI 之间的战斗不做记录（007：双方均为 AI 填充的参赛队）
+            if not (e1.is_ai and e2.is_ai):
+                Battle.objects.create(
+                    owner=tournament.host, team_a=e1.team, team_b=e2.team,
+                    result=result.winner, rounds=result.rounds,
+                    log=result.log, fighters=result.fighters)
             a_ids = {f['id'] for f in result.fighters.get('a', [])}
             b_ids = {f['id'] for f in result.fighters.get('b', [])}
 
@@ -384,17 +387,13 @@ def run_battles_parallel(pairs):
         return [battle_worker(p) for p in pairs]
 
 
-def _round_robin(qts, owner):
-    """循环赛（并行执行），返回战绩 {qt.id: {wins, draws, losses}}，并记录 Battle"""
+def _round_robin(qts):
+    """循环赛（并行执行，009：战斗不做记录），返回战绩 {qt.id: {wins, draws, losses}}"""
     pairs_qt = list(combinations(qts, 2))
     pairs = [(team_snapshots(q1.team), team_snapshots(q2.team)) for q1, q2 in pairs_qt]
     results = run_battles_parallel(pairs)
     stats = {qt.id: {'wins': 0, 'draws': 0, 'losses': 0} for qt in qts}
     for (qt1, qt2), result in zip(pairs_qt, results):
-        Battle.objects.create(
-            owner=owner, team_a=qt1.team, team_b=qt2.team,
-            result=result.winner, rounds=result.rounds,
-            log=result.log, fighters=result.fighters)
         s1, s2 = stats[qt1.id], stats[qt2.id]
         if result.winner == 'a':
             s1['wins'] += 1
@@ -584,7 +583,7 @@ def run_qualifier(search, rng=None, combos=None, warmup=WARMUP_PER_COMBO,
     2. 每次迭代按 EXPLORE_RATE 概率二选一：
        - 探索：随机生成一支新队伍
        - 进化：从池内强队中选父队，变异产生新队伍（继承强配置，定向搜索）
-       新队伍与池中"非同组合"的队伍各战一场（并行）；
+       新队伍与池中"非同组合"的队伍各战一场（并行，战斗不做记录）；
        战胜达到晋级阈值（百分比或队伍数，海选开始前设置）则加入该组合队列；
        某组合超过 5 队则淘汰胜率最低者
     3. 全部遍历结束后，池内队伍进行分级决赛并授予特殊标签（run_final）
@@ -619,7 +618,7 @@ def run_qualifier(search, rng=None, combos=None, warmup=WARMUP_PER_COMBO,
         # 池中已存在同指纹队伍（复用）→ 不重复加入
         if any(qt.team_id == team.pk for lst in pool.values() for qt in lst):
             continue
-        # 对手：池中所有非同组合的队伍，并行对战
+        # 对手：池中所有非同组合的队伍，并行对战（009：战斗不做记录）
         opponents = [qt for k, lst in pool.items() if k != key for qt in lst]
         if not opponents:
             continue
@@ -627,10 +626,6 @@ def run_qualifier(search, rng=None, combos=None, warmup=WARMUP_PER_COMBO,
         results = run_battles_parallel(pairs)
         wins = 0
         for opp, result in zip(opponents, results):
-            Battle.objects.create(
-                owner=search.host, team_a=team, team_b=opp.team,
-                result=result.winner, rounds=result.rounds,
-                log=result.log, fighters=result.fighters)
             # 双方战绩累计
             opp.battles += 1
             if result.winner == 'a':
@@ -679,7 +674,6 @@ def run_qualifier_final(search, advance_per_combo=FINAL_ADVANCE_PER_COMBO):
     决赛战绩（胜/平/负）与名次写回 QualifierTeam，供海选回顾页展示。
     """
     from .models import QualifierTeam
-    npc = _get_npc_user()
     qts = list(QualifierTeam.objects.filter(search=search).select_related('team'))
     if not qts:
         return
@@ -695,14 +689,14 @@ def run_qualifier_final(search, advance_per_combo=FINAL_ADVANCE_PER_COMBO):
     finalists = []
     for combo, group in by_combo.items():
         if len(group) >= 3:
-            stats = _round_robin(group, npc)
+            stats = _round_robin(group)
             group.sort(key=lambda q: (-win_score(q, stats), -stats[q.id]['wins']))
             finalists.extend(group[:advance_per_combo])
         else:
             finalists.extend(group)
 
     # 第二阶段：组间循环赛 → 总排名
-    stats = _round_robin(finalists, npc)
+    stats = _round_robin(finalists)
     ordered = sorted(finalists, key=lambda qt: (-win_score(qt, stats), -stats[qt.id]['wins']))
     total = len(ordered)
 
@@ -749,3 +743,106 @@ def qualifier_top_by_final(search, n=10):
     # 兼容未跑决赛的海选（run_final=False）：按资格赛胜率
     qts.sort(key=lambda q: (-(q.wins / q.battles if q.battles else 0.0), -q.wins))
     return qts[:n]
+
+
+# ---------------------------------------------------------------------------
+# 队伍克制搜索（design/012-队伍克制.md）
+# ---------------------------------------------------------------------------
+
+COUNTER_MAX_CANDIDATES = 300   # 最多尝试的候选队伍数
+COUNTER_BEST_OF = 3            # 每支候选队与目标队最多对战 3 局
+COUNTER_WIN_POINTS = 2         # 3 局两胜：候选队胜/平各计 1 分，先得 2 分即克制成功
+
+
+def plan_snapshots(plan):
+    """把队伍计划（plan_character 列表）直接转换为引擎快照，不落库。
+    供 012 克制搜索在内存中试战候选队，避免几百支失败候选污染队伍库。"""
+    from battle.engine import Combatant, SkillDef, StrategyDef
+    from characters.attributes import compute_attributes
+    from characters.equipment import equipment_bonuses
+    from characters.models import School
+
+    schools = {s.name: s for s in School.objects.prefetch_related('skills')}
+    combatants = []
+    for slot, ch in enumerate(plan):
+        school = schools[SCHOOL_BY_TYPE[ch['char_type']]]
+        skills = {}
+        for sk in school.skills.all():
+            skills[sk.name] = SkillDef(
+                name=sk.name, effect_type=sk.effect_type,
+                target_scope=sk.target_scope,
+                value_multiplier=float(sk.value_multiplier),
+                extra_targets=sk.extra_targets, extra_rule=sk.extra_rule,
+                min_value=sk.min_value, max_value=sk.max_value,
+                fail_if_target_alive=sk.fail_if_target_alive)
+        strategies = []
+        for priority, (effect_type, picker, conditions) in enumerate(ch['strategies'], start=1):
+            skill = next(sk for sk in school.skills.all() if sk.effect_type == effect_type)
+            strategies.append(StrategyDef(
+                priority=priority, target_scope=skill.target_scope,
+                skill_name=skill.name, target_picker=picker,
+                conditions=list(conditions or [])))
+        p = ch['points']
+        base = compute_attributes(ch['char_type'], p.get('ti', 0), p.get('mo', 0),
+                                  p.get('li', 0), p.get('nai', 0), p.get('minjie', 0))
+        bonuses, effects = equipment_bonuses(ch.get('equipment'), ch['char_type'])
+        combatants.append(Combatant(
+            id=f'plan-{slot}', name=f'候选{slot}',
+            character_type=ch['char_type'], school=school.name,
+            max_hp=base.max_hp + bonuses['hp'],
+            hp=base.max_hp + bonuses['hp'],
+            phys_atk=base.phys_atk + bonuses['phys_atk'],
+            mag_atk=base.mag_atk + bonuses['mag_atk'],
+            phys_def=base.phys_def + bonuses['phys_def'],
+            mag_def=base.mag_def + bonuses['mag_def'],
+            heal=base.heal + bonuses['heal'],
+            speed=base.speed + bonuses['speed'],
+            strategies=strategies, skills=skills,
+            crit_rate=effects['crit'], combo_rate=effects['combo'],
+            ignore_rate=effects['ignore']))
+    return combatants
+
+
+def counter_search(target_team, owner, rng=None, max_candidates=COUNTER_MAX_CANDIDATES):
+    """队伍克制搜索（012）：
+
+    复用海选生成器随机产生候选队（内存中试战，不落库），与目标队 3 局两胜
+    （候选队胜/平各计 1 分，先得 2 分即成功）。找到后把该队伍实例化并归
+    发起人所有，仅记录其打赢/平局的场次；未打赢候选队的试战不记录。
+
+    返回 (found_team 或 None, results, tried)：
+    - found_team：克制成功的队伍（None 表示未找到）
+    - results：成功队伍的全部对战 BattleResult 列表
+    - tried：本次尝试的候选队伍数
+    """
+    rng = rng or random.Random()
+    target_snap = team_snapshots(target_team)
+    for tried in range(1, max_candidates + 1):
+        combo = random_combo(rng)
+        lineup = (['warrior'] * combo[0] + ['mage'] * combo[1] + ['support'] * combo[2])
+        rng.shuffle(lineup)
+        plan = [plan_character(rng, ct) for ct in lineup]
+        candidate = plan_snapshots(plan)
+        points = 0      # 候选队积分（胜/平各计 1）
+        played = []     # 本候选队的对战结果
+        for _ in range(COUNTER_BEST_OF):
+            result = run_battle(candidate, target_snap)
+            played.append(result)
+            if result.winner in ('a', 'draw'):
+                points += 1
+            if points >= COUNTER_WIN_POINTS:
+                break
+            if points + (COUNTER_BEST_OF - len(played)) < COUNTER_WIN_POINTS:
+                break   # 剩余局数已无法凑满 2 分，提前放弃该候选
+        if points < COUNTER_WIN_POINTS:
+            continue
+        # 克制成功：实例化队伍并归发起人，仅记录打赢/平局的场次
+        team = _materialize_team(plan, owner, '克制', rng)
+        for result in played:
+            if result.winner in ('a', 'draw'):
+                Battle.objects.create(
+                    owner=owner, team_a=team, team_b=target_team,
+                    result=result.winner, rounds=result.rounds,
+                    log=result.log, fighters=result.fighters)
+        return team, played, tried
+    return None, [], max_candidates

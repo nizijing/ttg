@@ -341,8 +341,8 @@ class QualifierOptimizationTest(TestCase):
             self.assertGreaterEqual(s.combo_rate, 0.0)
             self.assertGreaterEqual(s.max_hp, 3000)
 
-    def test_final_staged_battle_count(self):
-        """分级决赛：3 队同组合 → 组内 3 场 + 晋级 2 队组间 1 场 = 4 场"""
+    def test_final_battles_not_recorded(self):
+        """分级决赛（009）：战斗不做记录，但战绩与标签正常结算"""
         from battle.models import Battle
         from characters.models import Team
         search = QualifierSearch.objects.create(host=self.admin, iterations=1)
@@ -352,7 +352,7 @@ class QualifierOptimizationTest(TestCase):
             QualifierTeam.objects.create(search=search, team=t, combo='5-0-0')
         before = Battle.objects.count()
         services.run_qualifier_final(search)
-        self.assertEqual(Battle.objects.count() - before, 4)
+        self.assertEqual(Battle.objects.count() - before, 0)  # 战斗不落库
         labels = [label for t in Team.objects.all() for label in t.labels]
         self.assertIn(services.LABEL_CHAMPION, labels)
 
@@ -440,20 +440,16 @@ class QualifierStaleCleanupTest(TestCase):
                                               is_staff=True)
 
     def test_stale_running_marked_finished(self):
+        """僵尸 running 海选清理：创建超 30 分钟仍 running 的标记结束，刚发起的保留
+        （009 修订：海选战斗不落库，判活依据由战斗进度改为创建时间）"""
         from django.utils import timezone
         from datetime import timedelta
-        from battle.models import Battle
-        # 无任何战斗记录的 running 海选 → 僵尸
+        # 创建超过 30 分钟仍 running 的 → 僵尸
         stale = QualifierSearch.objects.create(host=self.admin, iterations=5)
         QualifierSearch.objects.filter(pk=stale.pk).update(
             created_at=timezone.now() - timedelta(hours=2))
-        # 刚发起、正在跑的（有近期战斗记录）→ 保留 running
+        # 刚发起、正在跑的 → 保留 running
         active = QualifierSearch.objects.create(host=self.admin, iterations=5)
-        team = services.generate_team(random.Random(1), combo=(5, 0, 0), reuse=False)
-        QualifierTeam.objects.create(search=active, team=team, combo='5-0-0')
-        Battle.objects.create(owner=self.admin, team_a=team, team_b=team,
-                              result='draw', rounds=1, log=[], fighters={},
-                              created_at=timezone.now())
 
         from tournaments.views import _start_qualifier_async
         # 只调清理逻辑（不真正起线程）：模拟一次新的海选启动触发清理

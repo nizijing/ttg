@@ -171,3 +171,27 @@ class TournamentTestCase(TestCase):
         self.assertEqual(t2.entry_set.count(), 4)
         self.assertIn('源队伍0', filled_names)  # 第 1 名（前 x/2 必选）
         self.assertIn('源队伍1', filled_names)  # 第 2 名（前 x/2 必选）
+
+    def test_ai_vs_ai_battles_not_recorded(self):
+        """007：AI 之间的战斗不做记录（涉及玩家队伍的对战正常记录）"""
+        from battle.models import Battle
+        self._register('alice')
+        team = self._create_team('alice')
+        self.client.post(reverse('tournaments:tournament_create'), {
+            'name': '记录赛', 'total_teams': 3})
+        t = Tournament.objects.get(name='记录赛')
+        self.client.post(reverse('tournaments:tournament_add_team', args=[t.pk]),
+                         {'team_id': team.pk})
+        before = Battle.objects.count()
+        self.client.post(reverse('tournaments:tournament_start', args=[t.pk]))
+        t.refresh_from_db()
+        self.assertEqual(t.status, Tournament.Status.FINISHED)
+        self.assertEqual(t.entry_set.count(), 3)  # alice 1 队 + AI 填充 2 队
+        # 3 队循环赛共 3 场：AI vs AI 的 1 场不记录，涉及 alice 队伍的 2 场记录
+        self.assertEqual(Battle.objects.count() - before, 2)
+        for b in Battle.objects.all():
+            self.assertEqual(b.owner.username, 'alice')   # 记录归属举办方
+            self.assertTrue(b.team_a_id == team.pk or b.team_b_id == team.pk)
+        # 排名结算不受记录影响（3 队全部有名次）
+        ranks = sorted(e.rank for e in t.entry_set.all())
+        self.assertEqual(ranks, [1, 2, 3])

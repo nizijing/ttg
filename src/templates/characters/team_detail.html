@@ -17,10 +17,20 @@
     <small class="text-muted fs-6">（拥有者：{{ team.user.username }}）</small>
     {% if not is_owner %}<span class="badge bg-info text-dark fs-6">仅可查看，不可修改</span>{% endif %}
   </h3>
-  <div>
+  <div class="d-flex flex-wrap gap-2 align-items-start">
+    <a href="{% url 'tournaments:counter_search' %}?team={{ team.pk }}" class="btn btn-outline-secondary">寻找克制队伍</a>
+    {# 队伍拷贝（008）：任意玩家可拷贝此队伍，角色名自动追加「-拷贝」 #}
+    <form method="post" action="{% url 'characters:team_copy' team.pk %}" class="d-flex gap-2"
+          onsubmit="return confirm('拷贝队伍「{{ team.name }}」的全部角色与配置？')">
+      {% csrf_token %}
+      <input type="text" name="name" class="form-control" style="max-width: 14em;"
+             maxlength="30" placeholder="新队伍名称" required>
+      <button type="submit" class="btn btn-outline-primary text-nowrap">拷贝队伍</button>
+    </form>
     {% if is_owner %}
-    <a href="{% url 'battle:battle_create' %}" class="btn btn-primary me-2">用这支队伍战斗</a>
-    <form method="post" action="{% url 'characters:team_delete' team.pk %}" class="d-inline" onsubmit="return confirm('确认删除队伍「{{ team.name }}」？')">
+    <a href="{% url 'battle:battle_create' %}" class="btn btn-primary">用这支队伍战斗</a>
+    <form method="post" action="{% url 'characters:team_delete' team.pk %}" class="d-inline"
+          onsubmit="return confirm('确认删除队伍「{{ team.name }}」？')">
       {% csrf_token %}
       <button type="submit" class="btn btn-outline-danger">删除队伍</button>
     </form>

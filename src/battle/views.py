@@ -3,11 +3,15 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.http import urlencode
 
 from characters.models import Team
+from ttg.permissions import ensure_admin
 
 from .engine import BattleError, team_snapshots, run_battle
 from .models import Battle
@@ -18,8 +22,13 @@ BATTLE_PAGE_SIZE = 50
 
 @login_required
 def battle_list(request):
-    """我的战斗历史：支持队伍名搜索、结果筛选与分页（011）"""
-    battles = Battle.objects.filter(owner=request.user).select_related('team_a', 'team_b')
+    """战斗历史（011）：普通玩家仅本人记录，管理员可见全部记录；
+    支持队伍名搜索、结果筛选与分页；管理员可勾选批量删除"""
+    is_admin = ensure_admin(request.user)
+    if is_admin:
+        battles = Battle.objects.select_related('team_a', 'team_b', 'owner')
+    else:
+        battles = Battle.objects.filter(owner=request.user).select_related('team_a', 'team_b')
 
     # 队伍名关键字：我方或对手名字命中即显示
     keyword = (request.GET.get('q') or '').strip()
@@ -42,7 +51,35 @@ def battle_list(request):
         'battles': page_obj.object_list,
         'keyword': keyword,
         'result_filter': result_filter,
+        'is_admin': is_admin,
     })
+
+
+@login_required
+def battle_delete(request):
+    """删除勾选的战斗记录（011：仅管理员可操作）"""
+    if not ensure_admin(request.user):
+        raise PermissionDenied('删除战斗记录仅管理员可用')
+    if request.method == 'POST':
+        ids = [i for i in request.POST.getlist('battle_ids') if i.strip().isdigit()]
+        deleted, _ = Battle.objects.filter(pk__in=ids).delete()
+        if deleted:
+            messages.success(request, f'已删除 {deleted} 条战斗记录')
+        else:
+            messages.info(request, '未选择要删除的战斗记录')
+    # 保留搜索/筛选参数返回列表页
+    from urllib.parse import quote_plus
+    keyword = (request.POST.get('q') or '').strip()
+    result_filter = request.POST.get('result') or ''
+    params = []
+    if keyword:
+        params.append(f'q={quote_plus(keyword)}')
+    if result_filter in ('a', 'b', 'draw'):
+        params.append(f'result={result_filter}')
+    url = reverse('battle:battle_list')
+    if params:
+        url += '?' + '&'.join(params)
+    return redirect(url)
 
 
 @login_required
@@ -93,10 +130,9 @@ def battle_create(request):
 
 @login_required
 def battle_detail(request, pk):
-    """战斗结果与过程动画展示"""
+    """战斗结果与过程动画展示（管理员可查看任意记录，011）"""
     battle = get_object_or_404(Battle, pk=pk)
-    if battle.owner != request.user:
-        from django.core.exceptions import PermissionDenied
+    if battle.owner != request.user and not ensure_admin(request.user):
         raise PermissionDenied('无权查看他人的战斗')
     team_a_members = battle.team_a.members
     team_b_members = battle.team_b.members

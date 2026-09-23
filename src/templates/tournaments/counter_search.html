@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}队伍克制 - 全自动回合制对战{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item active">队伍克制</li>
+  </ol>
+</nav>
+
+<div class="row justify-content-center">
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h4 class="card-title mb-3">寻找克制队伍</h4>
+        <p class="text-muted small">
+          指定任意玩家的一支队伍，系统将随机生成候选队伍与之对战，
+          直到找到一支能打赢它的队伍（3 局两胜，平局也算打赢）。
+          找到的队伍将归你所有；最多尝试 300 支候选队伍。
+        </p>
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label">目标队伍</label>
+            {# 下拉即时过滤（011 同款）：匹配队伍名与拥有者名 #}
+            <input type="text" id="counter-search" class="form-control mb-2"
+                   placeholder="输入队伍名或玩家名过滤…" autocomplete="off">
+            <select name="team" id="counter-select" class="form-select" required>
+              <option value="">选择要克制的队伍</option>
+              {% for t in teams %}
+              <option value="{{ t.pk }}" data-search="{{ t.name|lower }} {{ t.user.username|lower }}"
+                      {% if selected_id == t.pk|stringformat:"s" %}selected{% endif %}>
+                {{ t.name }}（{{ t.user.username }}）
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary w-100"
+                  onclick="this.textContent='正在搜索克制队伍…'; this.disabled=true; this.form.submit();">
+            开始搜索
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 下拉框即时过滤（011）：输入关键字时按 data-search（队伍名/用户名，已转小写）过滤选项
+document.addEventListener('DOMContentLoaded', function () {
+  var searchInput = document.getElementById('counter-search');
+  var select = document.getElementById('counter-select');
+  if (!searchInput || !select) return;
+  searchInput.addEventListener('input', function () {
+    var keyword = searchInput.value.trim().toLowerCase();
+    Array.prototype.forEach.call(select.options, function (opt) {
+      if (!opt.value) return;   // 占位项始终显示
+      var text = opt.getAttribute('data-search') || opt.text.toLowerCase();
+      opt.hidden = keyword && text.indexOf(keyword) === -1;
+    });
+  });
+});
+</script>
+{% endblock %}

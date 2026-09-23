@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from characters.models import Team
+from ttg.permissions import ensure_admin
 
 from .models import Tournament, TournamentEntry
 from . import services
@@ -103,18 +104,8 @@ def tournament_start(request, pk):
 # ---------------------------------------------------------------------------
 
 def _ensure_admin(user) -> bool:
-    """管理员判定（009）：staff/superuser，或系统第一个真实用户（默认第一个用户为管理员，
-    排除系统 NPC 账号）"""
-    from django.contrib.auth.models import User
-    if user.is_staff or user.is_superuser:
-        return True
-    first = User.objects.exclude(username='npc_ai').order_by('pk').first()
-    if first is not None and first.pk == user.pk:
-        user.is_staff = True
-        user.is_superuser = True
-        user.save(update_fields=['is_staff', 'is_superuser'])
-        return True
-    return False
+    """管理员判定（已抽取到 ttg.permissions.ensure_admin，保留薄封装兼容旧引用）"""
+    return ensure_admin(user)
 
 
 @login_required
@@ -161,23 +152,20 @@ def _start_qualifier_async(search_pk):
     """后台线程执行海选（含决赛与特殊标签授予）。
 
     同时清理遗留的僵尸 running 海选：服务器重启会杀死后台线程，
-    已无战斗进度的 running 记录标记为已结束（中断），避免永远卡在进行中。
+    running 且创建超过 30 分钟的海选标记为已结束（海选战斗不落库，
+    无法以战斗进度判活，改用创建时间判定；海选全程通常数分钟内完成）。
     """
     import threading
     from datetime import timedelta
     from django.utils import timezone
     from .models import QualifierSearch
-    from battle.models import Battle
 
-    # 僵尸判定：running 且最近 30 分钟无新战斗记录（海选迭代持续产生对战）
+    # 僵尸判定：running 且创建时间早于 30 分钟前
     stale_cutoff = timezone.now() - timedelta(minutes=30)
-    for s in QualifierSearch.objects.filter(status=QualifierSearch.Status.RUNNING):
-        last = (Battle.objects.filter(Q(team_a__qualifier_entries__search=s) |
-                                      Q(team_b__qualifier_entries__search=s))
-                .order_by('-created_at').first())
-        if last is None or last.created_at < stale_cutoff:
-            QualifierSearch.objects.filter(pk=s.pk).update(
-                status=QualifierSearch.Status.FINISHED, finished_at=timezone.now())
+    QualifierSearch.objects.filter(
+        status=QualifierSearch.Status.RUNNING,
+        created_at__lt=stale_cutoff).update(
+        status=QualifierSearch.Status.FINISHED, finished_at=timezone.now())
 
     def _worker(pk):
         from django.db import close_old_connections
@@ -207,3 +195,48 @@ def strongest_detail(request, pk):
         key=lambda q: (-q.win_rate, -q.wins))
     return render(request, 'tournaments/strongest_detail.html', {
         'search': search, 'top10': top10, 'all_teams': all_teams})
+
+
+# ---------------------------------------------------------------------------
+# 队伍克制搜索（012）：所有玩家可用
+# ---------------------------------------------------------------------------
+
+@login_required
+def counter_search(request):
+    """队伍克制（012）：指定任意玩家的一支队伍，复用海选生成器随机产生候选队，
+    3 局两胜（平局算打赢）直到找到能克制它的队伍（同步执行，最多 300 支候选）"""
+    from battle.engine import BattleError
+    from characters.models import Team
+
+    teams = (Team.objects.select_related('user')
+             .prefetch_related('slots__character__school').order_by('name'))
+    # 目标预选：队伍详情页"寻找克制队伍"按钮携带 ?team=pk
+    selected_id = str(request.GET.get('team') or request.POST.get('team') or '')
+
+    if request.method == 'POST':
+        team_id = request.POST.get('team') or ''
+        team = (Team.objects.filter(pk=team_id).select_related('user').first()
+                if team_id.strip().isdigit() else None)
+        if team is None:
+            messages.error(request, '请选择要克制的目标队伍')
+            return render(request, 'tournaments/counter_search.html',
+                          {'teams': teams, 'selected_id': ''})
+        try:
+            found, played, tried = services.counter_search(team, request.user)
+        except BattleError as e:
+            messages.error(request, f'目标队伍无法参赛：{e}')
+            return render(request, 'tournaments/counter_search.html',
+                          {'teams': teams, 'selected_id': selected_id})
+        if found is None:
+            messages.error(request, f'已尝试 {tried} 支候选队伍，仍未找到能克制'
+                                     f'「{team.name}」的队伍，请再试一次')
+            return render(request, 'tournaments/counter_search.html',
+                          {'teams': teams, 'selected_id': selected_id})
+        wins = sum(1 for r in played if r.winner == 'a')
+        draws = sum(1 for r in played if r.winner == 'draw')
+        messages.success(request, f'第 {tried} 支候选队「{found.name}」克制'
+                                  f'「{team.name}」成功（{wins} 胜 {draws} 平），队伍已归你所有')
+        return redirect('characters:team_detail', pk=found.pk)
+
+    return render(request, 'tournaments/counter_search.html',
+                  {'teams': teams, 'selected_id': selected_id})
